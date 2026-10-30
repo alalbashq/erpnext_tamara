@@ -108,6 +108,7 @@ class TamaraTestCase(FrappeTestCase):
 		)
 		settings.save()
 		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		frappe.clear_messages()
 
 	def tearDown(self):
 		self.patcher.stop()

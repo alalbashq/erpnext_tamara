@@ -18,6 +18,13 @@ def _commit_settings(**values):
 	settings.update(values)
 	settings.save()
 	frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+	# Settings warnings stay in the message log, and ksa_compliance raises whatever it finds there.
+	frappe.clear_messages()
+
+
+def _set_by_hand(doctype, name):
+	doc = frappe.get_doc(doctype, name)
+	doc.check_permission("write")
 
 
 class TestSplitTender(TamaraTestCase):
@@ -230,6 +237,15 @@ class TestRefundApprovals(TamaraTestCase):
 		self.assertRaises(frappe.PermissionError, refunds.approve, name)
 		frappe.set_user("tamara.cfo@example.com")
 		self.assertEqual(refunds.approve(name)["refunded_amount"], 80)
+
+	def test_nobody_edits_a_request_or_payment_by_hand(self):
+		tp = self.captured()
+		name = self.request("tamara.cashier@example.com", tp, 40)["request"]
+		frappe.set_user("tamara.cfo@example.com")
+		self.assertRaises(frappe.PermissionError, _set_by_hand, "Tamara Refund Request", name)
+		self.assertRaises(frappe.PermissionError, _set_by_hand, "Tamara Payment", tp.name)
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Tamara Refund Request", name, "state"), "Pending Approval")
 
 	def test_reject(self):
 		tp = self.captured()
@@ -505,6 +521,35 @@ class TestSettlement(TamaraTestCase):
 		self.assertRaises(frappe.ValidationError, settlement.import_report, second.name, self.FORMAT, url)
 		self.assertTrue(first.lines)
 
+	def test_xlsx_report_reads_like_the_csv_one(self):
+		from frappe.utils.xlsxutils import make_xlsx
+
+		tp = self.paid_order(100)
+		rows = [
+			["MOCK SAMPLE - invented for tests"],
+			["Order", "Reference", "Capture", "Refund", "Kind", "Gross", "Fee", "Fee VAT", "Net", "Date"],
+			[tp.order_id, "", "", "", "Sale", 100, 2, 0.3, 97.7, nowdate()],
+		]
+		content = make_xlsx(rows, "Report").getvalue()
+		file_doc = frappe.get_doc(
+			{"doctype": "File", "file_name": f"{frappe.generate_hash(length=8)}.xlsx", "content": content, "is_private": 1}
+		).insert()
+		doc = frappe.get_doc(
+			{
+				"doctype": "Tamara Settlement Batch",
+				"company": self.company,
+				"statement_reference": f"XLSX-{frappe.generate_hash(length=6)}",
+				"source_file": file_doc.file_url,
+				"currency": "SAR",
+			}
+		).insert()
+		settlement.import_report(doc.name, self.FORMAT, file_doc.file_url)
+		doc.reload()
+		self.assertEqual(flt(doc.gross_sales), 100)
+		self.assertEqual(flt(doc.net_payable), 97.7)
+		self.assertEqual(doc.lines[0].match_status, "Matched")
+		self.assertEqual(doc.lines[0].source_row, 3)
+
 	def test_missing_column_is_refused_with_the_reason(self):
 		text = "Order,Amount\nabc,5\n"
 		doc, url = self.batch(text)
@@ -704,8 +749,16 @@ class TestZatcaCoexistence(TamaraTestCase):
 			}
 		).insert().name
 
+	def tearDown(self):
+		# Left active, ksa_compliance refuses every other test's invoice without tax.
+		if frappe.db.exists("DocType", "ZATCA Phase 1 Business Settings"):
+			frappe.db.set_value("ZATCA Phase 1 Business Settings", {"company": self.company}, "status", "Disabled")
+			frappe.db.commit()
+		super().tearDown()
+
 	def _enable_zatca_phase_1(self):
 		if frappe.db.exists("ZATCA Phase 1 Business Settings", self.company):
+			frappe.db.set_value("ZATCA Phase 1 Business Settings", self.company, "status", "Active")
 			return
 		address = frappe.db.get_value("Dynamic Link", {"link_doctype": "Company", "link_name": self.company, "parenttype": "Address"}, "parent")
 		if not address:

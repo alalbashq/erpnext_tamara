@@ -19,7 +19,7 @@ Reviewed 2026-10-30. Test levels are kept apart on purpose:
 | Webhook to queue to worker | Real HTTP, Redis, worker | Local | PASS | Real Tamara webhook |
 | Forged, `alg=none`, wrong-account JWT | Refused | Local HTTP | PASS | |
 | Accounts per company | Must belong to the company | Mock | PASS | |
-| Settlement import | CSV, XLSX code path, explicit column mapping | Mock with CSV | PASS | Real report sample. XLSX not exercised |
+| Settlement import | CSV and XLSX, explicit column mapping | Mock + Browser | PASS | Real report sample |
 | Reconcile with ERP and bank | Differences stop at Needs Review | Mock | PASS | Real report sample |
 | Journal Entry, reversal | Standard documents, preview, never twice | Local DB | PASS | |
 | Seven review views | Run without error | Mock | PASS | Not checked by eye |
@@ -27,11 +27,12 @@ Reviewed 2026-10-30. Test levels are kept apart on purpose:
 | Risk assessment | ERPNext's real data only | Mock | PASS | Field list from search snippets; Sandbox |
 | Telecom and travel risk details | Refused as Requires Merchant Data | Mock | PASS | Merchant data |
 | POS: logo, history, config | Built, typecheck, 156 existing tests pass | Typecheck + build | PASS | |
-| POS: at runtime | Electron starts, then stops at `better-sqlite3` not built for it here | Local | BLOCKED | Run on a Windows till |
+| POS: the dialog | Real component in Chrome against a stub bridge: QR, SMS, unverified, paid, cancel, refusal, history, RTL | Browser | PASS | Styles of the POS screen not loaded |
+| POS: whole app | Electron starts to its login. A sale through the real screen was not run | Local | NOT RUN | A POS server and a shift |
 | Windows installer | Not built: needs Windows or wine | | BLOCKED | Build machine |
-| Mobile: sheet, config, status | Built, typecheck for the new files | Typecheck + build | PASS | |
-| Mobile: at runtime, APK | Not run: no Java on this server | | BLOCKED | Android build machine |
-| Desk forms and reports in a browser | `node --check` only | | NOT RUN | Open them after install |
+| Mobile: the sheet | Real component in Chrome against a stub: QR, paid, Arabic, no untranslated text | Browser | PASS | |
+| Mobile: whole app, APK | Not run: no Java on this server | | BLOCKED | Android build machine |
+| Desk screens | Chrome against the local site: settings, payment, event monitor, both reports, QR to paid, SMS to cancel, settlement import, refund rejection | Browser | PASS | Tamara is the fake |
 | ZATCA Phase 1 | Tax, totals and QR inputs unchanged by Tamara | Local | PASS | |
 | ZATCA Phase 2 reporting | Not run | | BLOCKED | ZATCA onboarding |
 | Sandbox E2E, all of it | Not run | | BLOCKED_EXTERNAL | See TAMARA_GO_LIVE_BLOCKERS.md |
@@ -41,6 +42,9 @@ Reviewed 2026-10-30. Test levels are kept apart on purpose:
 - `frappe.enqueue` keeps the keyword `event` for itself, so the worker failed and no event was processed.
 - Control run with the payment lock removed: one of two processes failed with `TimestampMismatchError`.
   With the lock both succeed and one Payment Entry exists.
+
+- The SMS countdown was placed in the QR part of the POS dialog and mobile sheet, so it never showed.
+- Tamara Payment and Tamara Refund Request could be edited by hand by a System Manager. They are read-only now.
 
 ## Known gaps
 
