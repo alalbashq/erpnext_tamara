@@ -87,22 +87,42 @@ class TestStatuses(unittest.TestCase):
 		self.assertEqual(service.compute_outcome("expired"), "cancelled")
 		self.assertEqual(service.compute_outcome("AUTHORISED"), "paid")
 
+	def test_in_store_is_paid_only_when_captured(self):
+		for status in ("approved", "authorised"):
+			self.assertEqual(service.compute_outcome(status, "In-store QR"), "pending", status)
+		self.assertEqual(service.compute_outcome("fully_captured", "In-store SMS"), "paid")
+		self.assertEqual(service.compute_outcome("authorised", "Online"), "paid")
+
 	def test_next_status(self):
 		self.assertEqual(service.next_status("new", "approved"), "approved")
 		self.assertEqual(service.next_status("canceled", "new"), "canceled")
 		self.assertEqual(service.next_status("canceled", "approved"), "approved")
 		self.assertEqual(service.next_status("authorised", "made_up"), "authorised")
+		# An old event or a stale read never takes the money back.
+		self.assertEqual(service.next_status("fully_captured", "new"), "fully_captured")
+		self.assertEqual(service.next_status("fully_captured", "approved"), "fully_captured")
+
+	def test_mismatch(self):
+		tp = frappe._dict(amount=100, currency="SAR", merchant_reference="INV-1")
+		same = {"total_amount": {"amount": 100, "currency": "SAR"}, "order_reference_id": "INV-1"}
+		self.assertIsNone(service.find_mismatch(tp, same))
+		for bad in (
+			{**same, "total_amount": {"amount": 90, "currency": "SAR"}},
+			{**same, "total_amount": {"amount": 100, "currency": "AED"}},
+			{**same, "order_reference_id": "INV-2"},
+		):
+			self.assertTrue(service.find_mismatch(tp, bad), bad)
 
 
 class TestMobile(unittest.TestCase):
 	def test_saudi_formats(self):
 		for phone in ("0501234567", "501234567", "966501234567", "+966 50 123 4567", "00966501234567"):
-			self.assertEqual(utils.local_mobile(phone, "SAR"), "966501234567", phone)
+			self.assertEqual(utils.local_mobile(phone, "SAR"), "501234567", phone)
 
 	def test_rejected(self):
 		for phone in ("+971501234567", "0112345678", "05012", "", None):
 			self.assertIsNone(utils.local_mobile(phone, "SAR"), phone)
-		self.assertEqual(utils.local_mobile("0501234567", "AED"), "971501234567")
+		self.assertEqual(utils.local_mobile("+971501234567", "AED"), "501234567")
 
 
 class TestCapturePayload(unittest.TestCase):

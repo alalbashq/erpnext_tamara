@@ -9,7 +9,6 @@ from frappe.utils import cint, get_url
 from tamara.payments.utils import (
 	API_BASE_URLS,
 	SESSION_DEFAULT_MINUTES,
-	SESSION_MIN_MINUTES,
 	get_webhook_url,
 )
 
@@ -48,8 +47,9 @@ class TamaraSettings(Document):
 
 	def validate(self):
 		self.fill_defaults()
-		if cint(self.session_timeout) < SESSION_MIN_MINUTES:
-			frappe.throw(_("In-store session expiry must be at least {0} minutes.").format(SESSION_MIN_MINUTES))
+		companies = [row.company for row in self.merchant_accounts]
+		if len(companies) != len(set(companies)):
+			frappe.throw(_("A company can have one Tamara merchant account."))
 		if self.enabled and not self.api_token:
 			frappe.throw(_("Set the API Token before enabling Tamara."))
 		if self._token_changed() and self.webhook_id:

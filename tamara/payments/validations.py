@@ -5,7 +5,7 @@ from frappe import _
 from frappe.utils import flt
 
 from .service import confirmed_amount, get_reference_payments
-from .utils import PAID_STATUSES, PAYMENT_DOCTYPE, get_settings
+from .utils import PAID_STATUSES, PAYMENT_DOCTYPE, account_for, clip, get_settings
 
 
 def _tamara_rows(doc, mode_of_payment):
@@ -38,7 +38,7 @@ def mark_settled_in_invoice(doc, method=None):
 	if not settings.get("enabled") or not mode_of_payment or not _tamara_rows(doc, mode_of_payment):
 		return
 	for tp in get_reference_payments(doc.doctype, doc.name):
-		if tp.status in PAID_STATUSES and not tp.payment_entry:
+		if confirmed_amount(tp) > 0 and not tp.payment_entry:
 			frappe.db.set_value(PAYMENT_DOCTYPE, tp.name, "settled_in_invoice", 1, update_modified=False)
 
 
@@ -48,7 +48,7 @@ def sync_tamara_after_submit(doc, method=None):
 	if not get_settings().get("enabled") or doc.get("is_return"):
 		return
 	for tp in get_reference_payments(doc.doctype, doc.name):
-		if tp.status in PAID_STATUSES and not tp.payment_entry and not tp.settled_in_invoice:
+		if confirmed_amount(tp) > 0 and not tp.payment_entry and not tp.settled_in_invoice:
 			frappe.enqueue(
 				"tamara.payments.service.sync_payment_job",
 				queue="short",
@@ -69,9 +69,12 @@ def follow_amendment(doc, method=None):
 	for tp in get_reference_payments(doc.doctype, doc.amended_from):
 		if tp.status not in PAID_STATUSES:
 			continue
-		client = client or TamaraClient()
+		client = client or TamaraClient(account_for(doc.company))
+		values = {"reference_name": doc.name}
+		reference = clip(f"{doc.name}-{tp.name}")
 		try:
-			client.update_reference_id(tp.order_id, doc.name)
+			client.update_reference_id(tp.order_id, reference)
+			values["merchant_reference"] = reference
 		except TamaraAPIError as e:
 			log_api_error("Tamara order reference update failed", e, {"tamara_payment": tp.name})
-		frappe.db.set_value(PAYMENT_DOCTYPE, tp.name, "reference_name", doc.name, update_modified=False)
+		frappe.db.set_value(PAYMENT_DOCTYPE, tp.name, values, update_modified=False)

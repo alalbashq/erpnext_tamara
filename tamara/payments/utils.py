@@ -28,14 +28,17 @@ COUNTRY_BY_CURRENCY = {"SAR": "SA", "AED": "AE"}
 PHONE_COUNTRY_CODES = {"SAR": "966", "AED": "971"}
 SUPPORTED_CURRENCIES = tuple(COUNTRY_BY_CURRENCY)
 
-CHANNEL_INSTORE = "In-store"
+CHANNEL_QR = "In-store QR"
+CHANNEL_SMS = "In-store SMS"
 CHANNEL_ONLINE = "Online"
 CHANNEL_APP = "Mobile App"
-CHANNELS = (CHANNEL_INSTORE, CHANNEL_ONLINE, CHANNEL_APP)
+CHANNELS = (CHANNEL_QR, CHANNEL_SMS, CHANNEL_ONLINE, CHANNEL_APP)
+IN_STORE_CHANNELS = (CHANNEL_QR, CHANNEL_SMS)
 
 NEW = "new"
 APPROVED = "approved"
 AUTHORISED = "authorised"
+UPDATED = "updated"
 PARTIALLY_CAPTURED = "partially_captured"
 FULLY_CAPTURED = "fully_captured"
 PARTIALLY_REFUNDED = "partially_refunded"
@@ -44,14 +47,16 @@ DECLINED = "declined"
 CANCELED = "canceled"
 EXPIRED = "expired"
 
+# In-store orders go new -> fully_captured: Tamara captures them itself. Online orders go
+# new -> approved -> authorised -> captured, and we make the last two calls.
 PENDING_STATUSES = (NEW, APPROVED)
 # Tamara has confirmed the money for these.
-PAID_STATUSES = (AUTHORISED, PARTIALLY_CAPTURED, FULLY_CAPTURED, PARTIALLY_REFUNDED, FULLY_REFUNDED)
+PAID_STATUSES = (AUTHORISED, UPDATED, PARTIALLY_CAPTURED, FULLY_CAPTURED, PARTIALLY_REFUNDED, FULLY_REFUNDED)
 LOST_STATUSES = (DECLINED, CANCELED, EXPIRED)
 KNOWN_STATUSES = PENDING_STATUSES + PAID_STATUSES + LOST_STATUSES
 
-SESSION_MIN_MINUTES = 5
-SESSION_DEFAULT_MINUTES = 30
+# Tamara's default for SMS sessions. A longer one needs Tamara's approval, so it is sent only if changed.
+SESSION_DEFAULT_MINUTES = 15
 WEBHOOK_EVENTS = (
 	"order_approved",
 	"order_declined",
@@ -83,6 +88,10 @@ MESSAGES = {
 	"pending": {
 		"en": "Confirming your payment…",
 		"ar": "جارٍ تأكيد عملية الدفع…",
+	},
+	"unknown": {
+		"en": "We could not verify the payment. Do not retry it until it is verified.",
+		"ar": "لم نتمكن من التحقق من الدفع؛ لا تعد محاولة الدفع قبل التحقق.",
 	},
 }
 
@@ -121,26 +130,43 @@ def get_secret(settings, fieldname: str) -> str | None:
 	return value.strip() if value else None
 
 
-def get_api_token(settings=None) -> str:
-	token = get_secret(settings or get_settings(), "api_token")
+def account_for(company=None, settings=None):
+	"""The company's own merchant account, or the default one held on Tamara Settings. Comes only
+	from the server's records, never from what a screen sends."""
+	settings = settings or get_settings()
+	row = next((r for r in settings.get("merchant_accounts") or [] if r.company == company), None)
+	return row or settings
+
+
+def all_accounts(settings=None) -> list:
+	settings = settings or get_settings()
+	return [settings, *(settings.get("merchant_accounts") or [])]
+
+
+def get_api_token(account=None) -> str:
+	token = get_secret(account or get_settings(), "api_token")
 	if not token:
 		frappe.throw(_("Please set the API Token in Tamara Settings."))
 	return token
 
 
-def is_sandbox(settings=None) -> bool:
-	settings = settings or get_settings()
-	return settings.get("environment") != "Production"
+def is_sandbox(account=None) -> bool:
+	account = account or get_settings()
+	return account.get("environment") != "Production"
 
 
-def get_api_base_url(settings=None) -> str:
-	settings = settings or get_settings()
-	return API_BASE_URLS["Sandbox" if is_sandbox(settings) else "Production"]
+def get_api_base_url(account=None) -> str:
+	return API_BASE_URLS["Sandbox" if is_sandbox(account) else "Production"]
 
 
 def get_session_minutes(settings=None) -> int:
 	settings = settings or get_settings()
-	return max(cint(settings.get("session_timeout")) or SESSION_DEFAULT_MINUTES, SESSION_MIN_MINUTES)
+	return cint(settings.get("session_timeout")) or SESSION_DEFAULT_MINUTES
+
+
+def get_store_code(settings, account, pos_profile=None) -> str | None:
+	row = next((r for r in settings.get("stores") or [] if pos_profile and r.pos_profile == pos_profile), None)
+	return (row and row.store_code) or account.get("store_code") or settings.get("store_code")
 
 
 def normalize_status(status) -> str:
@@ -184,7 +210,8 @@ def from_tamara_datetime(value) -> datetime | None:
 
 
 def local_mobile(phone, currency) -> str | None:
-	"""The number as 9665XXXXXXXX / 9715XXXXXXXX when it is a mobile of the currency's country.
+	"""The number as 5XXXXXXXX, the form in Tamara's in-store examples, when it is a mobile of the
+	currency's country. To be confirmed on the sandbox; this is the only place that sets the format.
 
 	Accepts 05XXXXXXXX, 5XXXXXXXX, 9665XXXXXXXX, +966 5X XXX XXXX and 00966…; anything else is None.
 	"""
@@ -205,7 +232,7 @@ def local_mobile(phone, currency) -> str | None:
 	national = national[1:] if national.startswith("0") else national
 	if len(national) != 9 or not national.startswith("5"):
 		return None
-	return f"{code}{national}"
+	return national
 
 
 def clip(value, length=255):
@@ -261,6 +288,8 @@ def boot_session(bootinfo):
 			"test_mode": is_sandbox(settings),
 			"mode_of_payment": settings.get("mode_of_payment"),
 			"currencies": SUPPORTED_CURRENCIES,
+			"enable_qr": settings.get("enable_qr"),
+			"enable_sms": settings.get("enable_sms"),
 		}
 	except Exception:
 		# Never break desk boot because of Tamara configuration.

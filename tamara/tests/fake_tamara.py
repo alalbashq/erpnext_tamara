@@ -28,10 +28,22 @@ class FakeTamara:
 		self.fail_next = {}  # path suffix -> status code, or "timeout" (call not processed)
 		self.timeout_after = set()  # path suffix: processed, then the connection drops
 		self.webhooks = {}
+		self.params = {}
+		self.headers = {}
 
 	# What the customer does on Tamara's page ---------------------------------
 	def customer_pays(self, order_id):
-		self.orders[order_id]["status"] = "approved"
+		"""In-store orders are captured by Tamara on the spot; online ones wait for our calls."""
+		order = self.orders[order_id]
+		if not order["in_store"]:
+			order["status"] = "approved"
+			return
+		total = order["total_amount"]["amount"]
+		order["status"] = "fully_captured"
+		order["captured_amount"] = _money(total)
+		order["transactions"]["captures"].append(
+			{"capture_id": str(uuid.uuid4()), "total_amount": _money(total), "created_at": "2026-10-30T10:01:00Z"}
+		)
 
 	def customer_declines(self, order_id):
 		self.orders[order_id]["status"] = "declined"
@@ -43,6 +55,8 @@ class FakeTamara:
 		path = urlparse(url).path
 		body = json.loads(data) if data else {}
 		self.calls.append((method, path, body))
+		self.params = params or {}
+		self.headers = headers or {}
 		for suffix in list(self.fail_next):
 			if path.endswith(suffix):
 				code = self.fail_next.pop(suffix)
@@ -62,14 +76,21 @@ class FakeTamara:
 		parts = path.strip("/").split("/")
 		if path == "/checkout/payment-types":
 			return FakeResponse(200, [])
+		if path == "/checkout/in-store":
+			if not self.headers.get("X-Device-Id"):
+				return FakeResponse(400, {"message": "X-Device-Id is required"})
+			return self._create(body, "checkout_deeplink", in_store=True)
 		if path == "/checkout/in-store-session":
-			return self._create(body, "checkout_deeplink")
+			return self._create(body, "checkout_deeplink", in_store=True)
 		if path == "/checkout":
 			return self._create(body, "checkout_url")
 		if parts[0] == "checkout" and parts[-1] == "void":
-			return self._void(body)
-		if parts[:2] == ["merchants", "orders"]:
-			order = self.orders.get(parts[2])
+			return self._void(self.params)
+		if parts[:3] == ["merchants", "orders", "reference-id"]:
+			order = next((o for o in self.orders.values() if o["order_reference_id"] == parts[3]), None)
+			return FakeResponse(200, order) if order else FakeResponse(404, {"message": "not found"})
+		if parts[0] == "orders" and len(parts) == 2 and method == "GET":
+			order = self.orders.get(parts[1])
 			return FakeResponse(200, order) if order else FakeResponse(404, {"message": "not found"})
 		if parts[0] == "orders" and parts[-1] == "authorise":
 			return self._authorise(parts[1])
@@ -91,9 +112,9 @@ class FakeTamara:
 			return FakeResponse(200, {"webhook_id": parts[1]})
 		return FakeResponse(404, {"message": f"no route {method} {path}"})
 
-	def _create(self, body, link_field):
-		total = body["total_amount"]["amount"]
-		lines = sum(i["total_amount"]["amount"] for i in body["items"])
+	def _create(self, body, link_field, in_store=False):
+		total = (body.get("total_amount") or body["amount"])["amount"]
+		lines = sum(i["total_amount"]["amount"] for i in body["items"]) if body.get("items") else total
 		tax = (body.get("tax_amount") or {}).get("amount", 0)
 		discount = (body.get("discount") or {}).get("amount", {}).get("amount", 0)
 		if abs(lines + tax - discount - total) > 0.005:
@@ -103,6 +124,7 @@ class FakeTamara:
 			"order_id": order_id,
 			"order_reference_id": body["order_reference_id"],
 			"status": "new",
+			"in_store": in_store,
 			"payment_type": body.get("payment_type") or "PAY_BY_INSTALMENTS",
 			"total_amount": _money(total),
 			"captured_amount": _money(0),
@@ -111,7 +133,7 @@ class FakeTamara:
 			"tax_amount": _money(tax),
 			"shipping_amount": _money(0),
 			"discount_amount": {"name": "", "amount": _money(discount)},
-			"items": body["items"],
+			"items": body.get("items") or [],
 			"transactions": {"captures": [], "refunds": [], "cancels": []},
 			"created_at": "2026-10-30T10:00:00Z",
 		}
@@ -133,6 +155,8 @@ class FakeTamara:
 
 	def _authorise(self, order_id):
 		order = self.orders[order_id]
+		if order["in_store"]:
+			return FakeResponse(400, {"message": "in-store orders are not authorised by the merchant"})
 		if order["status"] != "approved":
 			return FakeResponse(409, {"message": "not approved"})
 		order["status"] = "authorised"
@@ -140,6 +164,8 @@ class FakeTamara:
 
 	def _capture(self, body):
 		order = self.orders[body["order_id"]]
+		if order["in_store"]:
+			return FakeResponse(400, {"message": "in-store orders are captured by Tamara"})
 		amount = body["total_amount"]["amount"]
 		left = order["total_amount"]["amount"] - order["canceled_amount"]["amount"] - order["captured_amount"]["amount"]
 		if order["status"] not in ("authorised", "partially_captured") or amount > left + 0.005:
@@ -160,7 +186,7 @@ class FakeTamara:
 		refund_id = str(uuid.uuid4())
 		order["refunded_amount"] = _money(order["refunded_amount"]["amount"] + amount)
 		order["transactions"]["refunds"].append(
-			{"refund_id": refund_id, "capture_id": "c", "total_amount": _money(amount), "created_at": "2026-10-30T10:02:00Z"}
+			{"refund_id": refund_id, "merchant_refund_id": body.get("merchant_refund_id"), "capture_id": "c", "total_amount": _money(amount), "created_at": "2026-10-30T10:02:00Z"}
 		)
 		full = order["refunded_amount"]["amount"] >= order["captured_amount"]["amount"] - 0.005
 		order["status"] = "fully_refunded" if full else "partially_refunded"

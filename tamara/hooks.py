@@ -42,5 +42,3 @@ scheduler_events = {
 	},
 	"daily": ["tamara.payments.tasks.notify_unsettled"],
 }
-
-default_log_clearing_doctypes = {"Tamara Webhook Log": 90}

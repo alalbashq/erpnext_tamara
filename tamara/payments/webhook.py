@@ -7,15 +7,17 @@
 - Unknown order → 404 so Tamara retries; answer 200 fast otherwise.
 """
 
+import hashlib
 import json
 
 import frappe
 import jwt
 
-from .utils import PAYMENT_DOCTYPE, dumps, get_secret, get_settings, normalize_status
+from .utils import PAYMENT_DOCTYPE, account_for, all_accounts, dumps, get_secret, get_settings, normalize_status
 
 WEBHOOK_PATH = "/api/method/tamara.payments.webhook.handle"
 LEEWAY_SECONDS = 60
+MAX_BODY_BYTES = 256 * 1024
 
 
 def _respond(status_code: int, text: str):
@@ -23,8 +25,8 @@ def _respond(status_code: int, text: str):
 	return text
 
 
-def is_valid_token(token: str | None, settings) -> bool:
-	secret = get_secret(settings, "notification_token")
+def is_valid_token(token: str | None, account) -> bool:
+	secret = get_secret(account, "notification_token")
 	if not token or not secret:
 		return False
 	try:
@@ -45,23 +47,28 @@ def authenticate_webhook():
 	token runs as Administrator; `handle` is all it can reach. Anything else is left for Frappe to refuse."""
 	if frappe.request.path != WEBHOOK_PATH or frappe.request.method != "POST":
 		return
-	if is_valid_token(_bearer_token(), get_settings()):
+	token = _bearer_token()
+	if any(is_valid_token(token, account) for account in all_accounts()):
 		frappe.set_user("Administrator")
 
 
-def _is_authentic(settings) -> bool:
-	return is_valid_token(_bearer_token() or frappe.request.args.get("tamaraToken"), settings)
+def _token() -> str | None:
+	return _bearer_token() or frappe.request.args.get("tamaraToken")
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def handle():
 	settings = get_settings()
-	if not _is_authentic(settings):
+	token = _token()
+	if not any(is_valid_token(token, account) for account in all_accounts(settings)):
 		return _respond(401, "unauthorized")
 	if not settings.get("enabled"):
 		return _respond(503, "disabled")
+	raw = frappe.request.get_data() or b"{}"
+	if len(raw) > MAX_BODY_BYTES:
+		return _respond(413, "too large")
 	try:
-		data = json.loads(frappe.request.get_data() or b"{}")
+		data = json.loads(raw)
 	except ValueError:
 		return _respond(400, "invalid json")
 	if not isinstance(data, dict):
@@ -69,11 +76,15 @@ def handle():
 
 	order_id = data.get("order_id")
 	event = normalize_status(data.get("event_type") or data.get("order_status"))
+	fingerprint = hashlib.sha256(raw).hexdigest()
+	if frappe.db.exists("Tamara Webhook Log", {"fingerprint": fingerprint, "processing_status": "Processed"}):
+		return "ok"  # a repeat of an event already handled
 	log = frappe.get_doc(
 		{
 			"doctype": "Tamara Webhook Log",
 			"order_id": order_id,
 			"event_type": event,
+			"fingerprint": fingerprint,
 			"payload": dumps(data),
 			"processing_status": "Queued",
 		}
@@ -85,6 +96,13 @@ def handle():
 		frappe.db.commit()
 		# Non-200 makes Tamara retry: the order may not be committed yet on our side.
 		return _respond(404, "unknown order")
+
+	# The token must be of the account that owns this order, not just of some account on this site.
+	company = frappe.db.get_value(PAYMENT_DOCTYPE, tamara_payment, "company")
+	if not is_valid_token(token, account_for(company, settings)):
+		log.db_set("processing_status", "Failed", update_modified=False)
+		frappe.db.commit()
+		return _respond(401, "unauthorized")
 
 	log.db_set("tamara_payment", tamara_payment, update_modified=False)
 	frappe.enqueue(

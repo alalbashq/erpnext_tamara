@@ -10,6 +10,7 @@ from frappe.utils import cint, flt, get_url
 from .utils import (
 	CHANNEL_APP,
 	COUNTRY_BY_CURRENCY,
+	SESSION_DEFAULT_MINUTES,
 	SUPPORTED_CURRENCIES,
 	clip,
 	get_session_minutes,
@@ -129,7 +130,25 @@ def _validate(doc, amount) -> str:
 	return currency
 
 
-def build_instore_payload(doc, *, amount, lang, settings, phone=None) -> dict:
+def build_qr_payload(doc, *, amount, reference, lang, settings, store_code=None) -> dict:
+	"""POST /checkout/in-store — the returned deep link is shown as a QR."""
+	currency = _validate(doc, amount)
+	platform = (settings.get("qr_platform") or "").strip()
+	if not platform:
+		frappe.throw(_("Set the QR Platform in Tamara Settings. Tamara provides the value."))
+	payload = {
+		"amount": money(amount, currency),
+		"order_reference_id": reference,
+		"order_number": clip(doc.name),
+		"platform": platform,
+		"locale": tamara_locale(lang),
+	}
+	if store_code:
+		payload["additional_data"] = {"store_code": clip(store_code)}
+	return payload
+
+
+def build_sms_payload(doc, *, amount, reference, lang, settings, phone=None, store_code=None) -> dict:
 	"""POST /checkout/in-store-session — Tamara sends the customer an SMS with the payment link."""
 	currency = _validate(doc, amount)
 	contact = get_contact(doc, phone)
@@ -140,16 +159,17 @@ def build_instore_payload(doc, *, amount, lang, settings, phone=None) -> dict:
 	payload = {
 		"total_amount": money(amount, currency),
 		"phone_number": _require_mobile(contact, currency),
-		"order_reference_id": clip(doc.name),
+		"order_reference_id": reference,
 		"order_number": clip(doc.name),
 		"items": lines["items"],
 		"locale": tamara_locale(lang),
-		"expiry_time": get_session_minutes(settings),
 	}
+	if get_session_minutes(settings) != SESSION_DEFAULT_MINUTES:
+		payload["expiry_time"] = get_session_minutes(settings)
 	if contact.email:
 		payload["email"] = clip(contact.email)
-	if settings.get("store_code"):
-		payload["additional_data"] = {"store_code": clip(settings.store_code)}
+	if store_code:
+		payload["additional_data"] = {"store_code": clip(store_code)}
 	return payload
 
 
@@ -179,7 +199,7 @@ def get_shipping_address(doc, contact, mobile, country_code) -> dict:
 	}
 
 
-def build_checkout_payload(doc, *, amount, channel, lang, settings, merchant_urls, phone=None) -> dict:
+def build_checkout_payload(doc, *, amount, reference, channel, lang, settings, merchant_urls, phone=None) -> dict:
 	"""POST /checkout — the customer is redirected to `checkout_url`."""
 	currency = _validate(doc, amount)
 	country_code = COUNTRY_BY_CURRENCY[currency]
@@ -192,7 +212,7 @@ def build_checkout_payload(doc, *, amount, channel, lang, settings, merchant_url
 	address = get_shipping_address(doc, contact, mobile, country_code)
 	payment_type = settings.get("payment_type") or "PAY_BY_INSTALMENTS"
 	payload = {
-		"order_reference_id": clip(doc.name),
+		"order_reference_id": reference,
 		"order_number": clip(doc.name),
 		"total_amount": money(amount, currency),
 		"description": clip(f"{doc.doctype} {doc.name}"),

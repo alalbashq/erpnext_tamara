@@ -14,13 +14,25 @@
   "notification_token",
   "column_break_keys",
   "public_key",
+  "section_accounts",
+  "merchant_accounts",
+  "stores",
+  "section_instore",
+  "enable_qr",
+  "enable_sms",
+  "qr_platform",
+  "column_break_instore",
+  "session_timeout",
+  "default_device_id",
+  "store_code",
+  "min_order_amount",
+  "max_order_amount",
   "section_processing",
+  "auto_authorise",
   "auto_capture",
   "create_payment_entry",
   "shipping_company",
   "column_break_processing",
-  "session_timeout",
-  "store_code",
   "payment_type",
   "instalments",
   "section_online",
@@ -99,16 +111,95 @@
    "label": "Public Key"
   },
   {
+   "fieldname": "section_accounts",
+   "fieldtype": "Section Break",
+   "label": "Merchant Accounts per Company"
+  },
+  {
+   "fieldname": "merchant_accounts",
+   "fieldtype": "Table",
+   "label": "Merchant Accounts",
+   "options": "Tamara Merchant Account",
+   "description": "A company listed here uses its own Tamara account. Other companies use the API keys above."
+  },
+  {
+   "fieldname": "stores",
+   "fieldtype": "Table",
+   "label": "Stores",
+   "options": "Tamara Store",
+   "description": "Store code per POS Profile, as agreed with Tamara."
+  },
+  {
+   "fieldname": "section_instore",
+   "fieldtype": "Section Break",
+   "label": "In-store (QR and SMS)"
+  },
+  {
+   "fieldname": "enable_qr",
+   "fieldtype": "Check",
+   "label": "Enable QR",
+   "default": "1"
+  },
+  {
+   "fieldname": "enable_sms",
+   "fieldtype": "Check",
+   "label": "Enable SMS",
+   "default": "1"
+  },
+  {
+   "fieldname": "qr_platform",
+   "fieldtype": "Data",
+   "label": "QR Platform",
+   "description": "The platform value Tamara approved for your account. QR needs it."
+  },
+  {
+   "fieldname": "column_break_instore",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "session_timeout",
+   "fieldtype": "Int",
+   "label": "SMS Session Expiry (minutes)",
+   "default": "15",
+   "description": "Tamara's default is 15. A longer one needs Tamara's approval."
+  },
+  {
+   "fieldname": "default_device_id",
+   "fieldtype": "Data",
+   "label": "Default Device ID",
+   "description": "For QR from the desk. The POS app sends its own stable device id."
+  },
+  {
+   "fieldname": "store_code",
+   "fieldtype": "Data",
+   "label": "Default Store Code"
+  },
+  {
+   "fieldname": "min_order_amount",
+   "fieldtype": "Currency",
+   "label": "Minimum Order Amount"
+  },
+  {
+   "fieldname": "max_order_amount",
+   "fieldtype": "Currency",
+   "label": "Maximum Order Amount"
+  },
+  {
    "fieldname": "section_processing",
    "fieldtype": "Section Break",
-   "label": "Payment Processing"
+   "label": "Online Order Processing"
+  },
+  {
+   "fieldname": "auto_authorise",
+   "fieldtype": "Check",
+   "label": "Tamara Authorises Automatically",
+   "description": "Tick only when Tamara enabled auto-authorise on the account."
   },
   {
    "fieldname": "auto_capture",
    "fieldtype": "Check",
-   "label": "Capture Authorised Orders Automatically",
-   "default": "1",
-   "description": "Turn off when goods ship later, then capture on delivery. Orders that are not captured are not settled."
+   "label": "Capture Authorised Online Orders Automatically",
+   "description": "Leave off when goods ship later, and capture on delivery. Orders that are not captured are not settled."
   },
   {
    "fieldname": "create_payment_entry",
@@ -125,17 +216,6 @@
   {
    "fieldname": "column_break_processing",
    "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "session_timeout",
-   "fieldtype": "Int",
-   "label": "In-store Session Expiry (minutes)",
-   "default": "30"
-  },
-  {
-   "fieldname": "store_code",
-   "fieldtype": "Data",
-   "label": "Store Code"
   },
   {
    "fieldname": "payment_type",

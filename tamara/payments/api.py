@@ -7,18 +7,26 @@ from frappe.utils import flt, format_datetime, get_datetime, now_datetime
 from . import service
 from .client import TamaraAPIError, TamaraClient
 from .utils import (
+	CHANNEL_QR,
+	CHANNEL_SMS,
 	COUNTRY_BY_CURRENCY,
+	IN_STORE_CHANNELS,
 	NEW,
 	PAYMENT_DOCTYPE,
+	PAYMENT_METHOD_NAME,
 	SETTINGS_DOCTYPE,
+	SUPPORTED_CURRENCIES,
 	WEBHOOK_EVENTS,
+	all_accounts,
 	get_secret,
 	get_settings,
 	get_webhook_url,
+	is_sandbox,
 )
 
 MANAGER_ROLES = ("System Manager", "Accounts Manager", "Tamara Manager")
 STATUS_REFRESH_SECONDS = 3
+POLL_SECONDS = 5
 
 
 def _check_reference(reference_doctype: str, reference_name: str, ptype: str = "read"):
@@ -41,14 +49,50 @@ def _only_managers():
 def start_payment(
 	reference_doctype: str,
 	reference_name: str,
+	channel: str = CHANNEL_QR,
 	phone: str | None = None,
 	amount: float | str | None = None,
 	lang: str | None = None,
+	pos_profile: str | None = None,
+	device_id: str | None = None,
 ):
-	"""Start an in-store session: Tamara texts the customer a payment link, and the screen shows it as a QR."""
+	"""Start an in-store session: a QR on the screen, or a payment link Tamara texts to the customer."""
+	if channel not in IN_STORE_CHANNELS:
+		frappe.throw(_("Channel must be {0} or {1}.").format(CHANNEL_QR, CHANNEL_SMS))
 	_check_reference(reference_doctype, reference_name, "write")
 	amount = None if amount in (None, "") else flt(amount)
-	return service.start_session(reference_doctype, reference_name, amount=amount, phone=phone, lang=lang)
+	return service.start_session(
+		reference_doctype,
+		reference_name,
+		channel,
+		amount=amount,
+		phone=phone,
+		lang=lang,
+		pos_profile=pos_profile,
+		device_id=device_id,
+	)
+
+
+@frappe.whitelist()
+def get_pos_config():
+	"""What a cashier / sales app needs to offer Tamara (no secrets)."""
+	settings = get_settings()
+	enabled = bool(settings.get("enabled"))
+	config = {"enabled": enabled}
+	if enabled:
+		config.update(
+			{
+				"mode_of_payment": settings.get("mode_of_payment"),
+				"label": PAYMENT_METHOD_NAME,
+				"currencies": SUPPORTED_CURRENCIES,
+				"enable_qr": bool(settings.get("enable_qr")),
+				"enable_sms": bool(settings.get("enable_sms")),
+				"poll_seconds": POLL_SECONDS,
+				"test_mode": is_sandbox(settings),
+				"realtime_event": service.REALTIME_EVENT,
+			}
+		)
+	return config
 
 
 @frappe.whitelist()
@@ -58,7 +102,7 @@ def get_payment_status(tamara_payment: str, refresh: int = 1):
 		not tp.last_synced_at
 		or (now_datetime() - get_datetime(tp.last_synced_at)).total_seconds() >= STATUS_REFRESH_SECONDS
 	)
-	if int(refresh or 0) and stale and service.compute_outcome(tp.status) == "pending":
+	if int(refresh or 0) and stale and service.compute_outcome(tp.status, tp.channel) == "pending":
 		try:
 			tp = service.sync_payment(tp.name, source="status")
 		except TamaraAPIError as e:
@@ -147,16 +191,22 @@ def test_connection():
 	_only_managers()
 	settings = frappe.get_doc(SETTINGS_DOCTYPE)
 	problems = []
-	try:
-		TamaraClient(settings).get_payment_types(COUNTRY_BY_CURRENCY["SAR"], "SAR")
-	except TamaraAPIError as e:
-		problems.append(_("The API refused the token or could not be reached: {0}").format(e))
-	if not get_secret(settings, "notification_token"):
-		problems.append(_("Notification Token is missing: every webhook will be refused."))
-	if not settings.webhook_id:
-		problems.append(_("The webhook is not registered yet."))
+	for account in all_accounts(settings):
+		if not get_secret(account, "api_token"):
+			continue
+		label = account.get("company") or _("Default account")
+		try:
+			TamaraClient(account).get_payment_types(COUNTRY_BY_CURRENCY["SAR"], "SAR")
+		except TamaraAPIError as e:
+			problems.append(_("{0}: the API refused the token or could not be reached: {1}").format(label, e))
+		if not get_secret(account, "notification_token"):
+			problems.append(_("{0}: Notification Token is missing, so its webhooks are refused.").format(label))
+		if not account.get("webhook_id"):
+			problems.append(_("{0}: the webhook is not registered yet.").format(label))
 	if not settings.mode_of_payment:
 		problems.append(_("Mode of Payment is not set."))
+	if settings.enable_qr and not settings.qr_platform:
+		problems.append(_("QR Platform is not set."))
 	status = "\n".join(problems) or _("Connected")
 	frappe.db.set_single_value(
 		SETTINGS_DOCTYPE, {"connection_status": status, "last_connection_check": now_datetime()}
@@ -166,16 +216,23 @@ def test_connection():
 
 @frappe.whitelist(methods=["POST"])
 def register_webhook():
-	"""Register the webhook with the current token, or update the one already registered."""
+	"""Register the webhook for every account with a token, or update the one already registered."""
 	frappe.only_for("System Manager")
 	settings = frappe.get_doc(SETTINGS_DOCTYPE)
 	url = get_webhook_url()
 	if not url.startswith("https://"):
 		frappe.throw(_("Tamara requires an HTTPS webhook URL. Current URL: {0}").format(url))
-	client = TamaraClient(settings)
-	if settings.webhook_id:
-		client.update_webhook(settings.webhook_id, url, WEBHOOK_EVENTS)
-	else:
-		settings.webhook_id = client.register_webhook(url, WEBHOOK_EVENTS).get("webhook_id")
-		frappe.db.set_single_value(SETTINGS_DOCTYPE, "webhook_id", settings.webhook_id)
-	return {"webhook_id": settings.webhook_id, "url": url}
+	results = []
+	for account in all_accounts(settings):
+		if not get_secret(account, "api_token"):
+			continue
+		client = TamaraClient(account)
+		webhook_id = account.get("webhook_id")
+		if webhook_id:
+			client.update_webhook(webhook_id, url, WEBHOOK_EVENTS)
+		else:
+			webhook_id = client.register_webhook(url, WEBHOOK_EVENTS).get("webhook_id")
+			frappe.db.set_value(account.doctype, account.name, "webhook_id", webhook_id)
+		results.append({"company": account.get("company"), "webhook_id": webhook_id, "url": url})
+	frappe.clear_document_cache(SETTINGS_DOCTYPE, SETTINGS_DOCTYPE)
+	return results

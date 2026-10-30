@@ -13,6 +13,8 @@ from .utils import (
 	NEW,
 	PARTIALLY_CAPTURED,
 	PAYMENT_DOCTYPE,
+	account_for,
+	get_secret,
 	get_settings,
 	is_sandbox,
 )
@@ -21,22 +23,24 @@ BATCH_SIZE = 50
 
 
 def poll_pending():
-	"""Every few minutes: re-check open / uncaptured orders and unsettled captures."""
+	"""Every few minutes: re-check open / uncaptured orders, unsettled captures, undetermined requests."""
 	settings = get_settings()
-	if not settings.get("enabled") or not settings.get("api_token"):
+	if not settings.get("enabled"):
 		return
-	# Orders of the other environment cannot be read with the current token.
-	same_mode = 1 if is_sandbox(settings) else 0
 	statuses = [NEW, APPROVED, AUTHORISED] if settings.get("auto_capture") else [NEW, APPROVED]
+	cutoff = add_to_date(now_datetime(), minutes=-1)
 	names = frappe.get_all(
 		PAYMENT_DOCTYPE,
-		filters={
-			"status": ["in", statuses],
-			"is_test": same_mode,
-			"modified": ["<", add_to_date(now_datetime(), minutes=-1)],
-		},
+		filters={"status": ["in", statuses], "modified": ["<", cutoff]},
 		pluck="name",
 		order_by="modified asc",
+		limit=BATCH_SIZE,
+	)
+	# Refunds whose answer never reached us.
+	names += frappe.get_all(
+		"Tamara Payment Refund",
+		filters={"state": ["in", ["Pending", "Unknown"]], "modified": ["<", cutoff]},
+		pluck="parent",
 		limit=BATCH_SIZE,
 	)
 	if settings.get("create_payment_entry"):
@@ -47,7 +51,6 @@ def poll_pending():
 				"status": ["in", [PARTIALLY_CAPTURED, FULLY_CAPTURED]],
 				"payment_entry": ["is", "not set"],
 				"settled_in_invoice": 0,
-				"is_test": same_mode,
 				"modified": ["<", add_to_date(now_datetime(), minutes=-30)],
 			},
 			pluck="name",
@@ -55,6 +58,11 @@ def poll_pending():
 			limit=BATCH_SIZE,
 		)
 	for name in dict.fromkeys(names):
+		row = frappe.db.get_value(PAYMENT_DOCTYPE, name, ["company", "is_test"], as_dict=True)
+		account = account_for(row.company, settings)
+		# Orders of the other environment cannot be read with this account's token.
+		if not get_secret(account, "api_token") or bool(row.is_test) != is_sandbox(account):
+			continue
 		try:
 			sync_payment(name, source="scheduler")
 			frappe.db.commit()

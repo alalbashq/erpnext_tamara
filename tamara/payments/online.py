@@ -70,7 +70,7 @@ def get_status(order_id: str):
 	"""Confirmed-by-backend status for apps and pages that poll after the checkout closes."""
 	tp = service.get_tamara_payment(order_id)
 	_check_access(frappe.get_doc(tp.reference_doctype, tp.reference_name))
-	if service.compute_outcome(tp.status) == "pending":
+	if service.compute_outcome(tp.status, tp.channel) == "pending":
 		try:
 			tp = service.sync_payment(tp.name, source="client")
 		except TamaraAPIError as e:

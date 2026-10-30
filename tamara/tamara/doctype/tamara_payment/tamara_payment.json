@@ -21,10 +21,15 @@
   "paid_at",
   "section_tamara",
   "order_id",
+  "merchant_reference",
+  "request_state",
   "checkout_id",
   "payment_type",
   "lang",
   "column_break_tamara",
+  "pos_profile",
+  "device_id",
+  "store_code",
   "buyer_phone",
   "expires_at",
   "checkout_url",
@@ -33,6 +38,7 @@
   "payment_entry",
   "settled_in_invoice",
   "column_break_accounting",
+  "verification_error",
   "settlement_error",
   "section_transactions",
   "captures",
@@ -90,7 +96,7 @@
    "fieldname": "channel",
    "fieldtype": "Select",
    "label": "Channel",
-   "options": "In-store\nOnline\nMobile App",
+   "options": "In-store QR\nIn-store SMS\nOnline\nMobile App",
    "read_only": 1,
    "in_standard_filter": 1
   },
@@ -102,7 +108,7 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Tamara Status",
-   "options": "\nnew\napproved\nauthorised\npartially_captured\nfully_captured\npartially_refunded\nfully_refunded\ndeclined\ncanceled\nexpired",
+   "options": "\nnew\napproved\nauthorised\nupdated\npartially_captured\nfully_captured\npartially_refunded\nfully_refunded\ndeclined\ncanceled\nexpired",
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
@@ -171,6 +177,22 @@
    "in_list_view": 1
   },
   {
+   "fieldname": "merchant_reference",
+   "fieldtype": "Data",
+   "label": "Merchant Reference",
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "request_state",
+   "fieldtype": "Select",
+   "label": "Request State",
+   "options": "\nSent\nCreated\nRefused\nUnknown",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
    "fieldname": "checkout_id",
    "fieldtype": "Data",
    "label": "Tamara Checkout ID",
@@ -192,6 +214,25 @@
   {
    "fieldname": "column_break_tamara",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "pos_profile",
+   "fieldtype": "Link",
+   "label": "POS Profile",
+   "options": "POS Profile",
+   "read_only": 1
+  },
+  {
+   "fieldname": "device_id",
+   "fieldtype": "Data",
+   "label": "Device ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "store_code",
+   "fieldtype": "Data",
+   "label": "Store Code",
+   "read_only": 1
   },
   {
    "fieldname": "buyer_phone",
@@ -243,6 +284,13 @@
   {
    "fieldname": "column_break_accounting",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "verification_error",
+   "fieldtype": "Small Text",
+   "label": "Verification Error",
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "settlement_error",
@@ -369,5 +417,6 @@
  "naming_rule": "Expression (old style)",
  "search_fields": "order_id,reference_name,customer",
  "title_field": "reference_name",
- "in_create": 1
+ "in_create": 1,
+ "track_changes": 1
 }

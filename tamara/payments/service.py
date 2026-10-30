@@ -9,7 +9,7 @@ settled) -> captured (our call, on fulfilment; Tamara settles captured orders on
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_url, now_datetime
+from frappe.utils import flt, get_url, now_datetime, time_diff_in_seconds
 
 from . import accounting
 from .client import TamaraAPIError, TamaraClient
@@ -17,7 +17,8 @@ from .payload import (
 	build_cancel_payload,
 	build_capture_payload,
 	build_checkout_payload,
-	build_instore_payload,
+	build_qr_payload,
+	build_sms_payload,
 	document_total,
 	money,
 )
@@ -25,9 +26,11 @@ from .utils import (
 	APPROVED,
 	AUTHORISED,
 	CANCELED,
-	CHANNEL_INSTORE,
+	CHANNEL_QR,
+	CHANNEL_SMS,
 	CHANNELS,
 	DECLINED,
+	IN_STORE_CHANNELS,
 	KNOWN_STATUSES,
 	LOST_STATUSES,
 	NEW,
@@ -36,6 +39,8 @@ from .utils import (
 	PAYMENT_DOCTYPE,
 	PENDING_STATUSES,
 	SUPPORTED_REFERENCE_DOCTYPES,
+	UPDATED,
+	account_for,
 	as_administrator,
 	clip,
 	dumps,
@@ -43,6 +48,8 @@ from .utils import (
 	from_tamara_datetime,
 	get_session_minutes,
 	get_settings,
+	get_store_code,
+	get_webhook_url,
 	is_sandbox,
 	make_qr_data_uri,
 	message,
@@ -52,6 +59,8 @@ from .utils import (
 )
 
 REALTIME_EVENT = "tamara_payment_update"
+# How long a dropped request stays undetermined before Tamara's answer is taken as final.
+UNDETERMINED_SECONDS = 3600
 
 
 # ---------------------------------------------------------------------------
@@ -59,9 +68,13 @@ REALTIME_EVENT = "tamara_payment_update"
 # ---------------------------------------------------------------------------
 
 
-def compute_outcome(status) -> str:
-	"""What a cashier / customer screen should show: pending, paid, cancelled or failed."""
+def compute_outcome(status, channel=None) -> str:
+	"""What a cashier / customer screen should show: pending, paid, cancelled or failed.
+
+	In-store the sale is confirmed only by a capture: Tamara captures those orders itself."""
 	status = normalize_status(status)
+	if channel in IN_STORE_CHANNELS and status in (APPROVED, AUTHORISED, UPDATED):
+		return "pending"
 	if status in PAID_STATUSES:
 		return "paid"
 	if status == DECLINED:
@@ -72,13 +85,31 @@ def compute_outcome(status) -> str:
 
 
 def next_status(current, remote) -> str:
-	"""Tamara's status wins, except that a session we ended stays ended until money shows up."""
+	"""Tamara's status wins, except that a session we ended stays ended until money shows up, and an
+	order with money never goes back to a pending status (events can arrive out of order)."""
 	current, remote = normalize_status(current), normalize_status(remote)
 	if remote not in KNOWN_STATUSES:
 		return current
 	if current in LOST_STATUSES and remote == NEW:
 		return current
+	if current in PAID_STATUSES and remote in PENDING_STATUSES:
+		return current
 	return remote
+
+
+def find_mismatch(tp, data: dict) -> str | None:
+	"""The order Tamara returned must be the one we asked for, or no money is recorded from it."""
+	problems = []
+	total = data.get("total_amount") or {}
+	if isinstance(total, dict):
+		if total.get("amount") not in (None, "") and abs(flt(total["amount"], 2) - flt(tp.amount, 2)) >= 0.01:
+			problems.append(f"amount {total['amount']} != {flt(tp.amount, 2)}")
+		if total.get("currency") and tp.currency and str(total["currency"]).upper() != tp.currency:
+			problems.append(f"currency {total['currency']} != {tp.currency}")
+	reference = data.get("order_reference_id")
+	if reference and tp.merchant_reference and reference != tp.merchant_reference:
+		problems.append(f"reference {reference} != {tp.merchant_reference}")
+	return "; ".join(problems) or None
 
 
 def _amount(value) -> float:
@@ -107,7 +138,10 @@ def get_reference_payments(reference_doctype: str, reference_name: str) -> list:
 		fields=[
 			"name",
 			"order_id",
+			"channel",
 			"status",
+			"verification_error",
+			"request_state",
 			"amount",
 			"captured_amount",
 			"refunded_amount",
@@ -121,7 +155,7 @@ def get_reference_payments(reference_doctype: str, reference_name: str) -> list:
 
 def confirmed_amount(row) -> float:
 	"""Money Tamara has confirmed on an order and not given back."""
-	if row.status not in PAID_STATUSES:
+	if compute_outcome(row.status, row.channel) != "paid" or row.verification_error:
 		return 0.0
 	return max(flt(row.amount) - flt(row.canceled_amount) - flt(row.refunded_amount), 0.0)
 
@@ -173,7 +207,7 @@ def get_merchant_urls(settings) -> dict:
 		"success": settings.get("success_url") or get_url("/tamara/success"),
 		"cancel": settings.get("cancel_url") or get_url("/tamara/cancel"),
 		"failure": settings.get("failure_url") or get_url("/tamara/failure"),
-		"notification": get_url("/api/method/tamara.payments.webhook.handle"),
+		"notification": get_webhook_url(),
 	}
 
 
@@ -182,25 +216,53 @@ def get_merchant_urls(settings) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def _undetermined_session(reference_doctype, reference_name):
+	"""A creation request whose answer never reached us: the customer may have a live link."""
+	return frappe.db.get_value(
+		PAYMENT_DOCTYPE,
+		{
+			"reference_doctype": reference_doctype,
+			"reference_name": reference_name,
+			"request_state": ["in", ["Sent", "Unknown"]],
+		},
+		"name",
+	)
+
+
+def _check_limits(amount, settings):
+	low, high = flt(settings.get("min_order_amount")), flt(settings.get("max_order_amount"))
+	if (low and amount < low) or (high and amount > high):
+		frappe.throw(_("The amount is outside this merchant's Tamara limits ({0} to {1}).").format(low, high or "-"))
+
+
 def start_session(
 	reference_doctype: str,
 	reference_name: str,
-	channel: str = CHANNEL_INSTORE,
+	channel: str = CHANNEL_SMS,
 	*,
 	amount=None,
 	phone=None,
 	lang=None,
 	return_urls: dict | None = None,
+	pos_profile=None,
+	device_id=None,
 ) -> dict:
 	"""Create a fresh Tamara order for a document. Safe to call from other apps.
 
 	`return_urls` (online / mobile): {"success": ..., "cancel": ..., "failure": ...} where the
 	customer is sent after our verification pages.
+
+	The attempt is committed before the call, so a dropped answer leaves a record to verify, and a
+	second attempt is refused until it is verified: the customer may already hold a working link.
 	"""
 	settings = get_settings()
 	ensure_enabled(settings)
 	if channel not in CHANNELS:
 		frappe.throw(_("Unknown Tamara channel {0}.").format(channel))
+	if channel == CHANNEL_QR and not settings.get("enable_qr"):
+		frappe.throw(_("Tamara QR is not enabled."))
+	if channel == CHANNEL_SMS and not settings.get("enable_sms"):
+		frappe.throw(_("Tamara SMS is not enabled."))
 	if reference_doctype not in SUPPORTED_REFERENCE_DOCTYPES:
 		frappe.throw(_("Tamara payments are not supported for {0}.").format(_(reference_doctype)))
 
@@ -208,14 +270,44 @@ def start_session(
 	frappe.db.get_value(reference_doctype, reference_name, "name", for_update=True)
 	doc = frappe.get_doc(reference_doctype, reference_name)
 	lang = tamara_lang(lang)
+	pos_profile = pos_profile or doc.get("pos_profile")
+	if pos_profile and frappe.db.get_value("POS Profile", pos_profile, "company") != doc.company:
+		frappe.throw(_("POS Profile {0} is not of company {1}.").format(pos_profile, doc.company))
+	account = account_for(doc.company, settings)
+	store_code = get_store_code(settings, account, pos_profile)
+	device_id = clip(device_id) or settings.get("default_device_id") or pos_profile
+	if channel == CHANNEL_QR and not device_id:
+		frappe.throw(_("Set the Default Device ID in Tamara Settings."))
 	return_urls = {k: safe_return_url(v, settings) for k, v in (return_urls or {}).items() if v}
 
-	def build(pay_amount):
-		if channel == CHANNEL_INSTORE:
-			return build_instore_payload(doc, amount=pay_amount, lang=lang, settings=settings, phone=phone)
+	undetermined = _undetermined_session(reference_doctype, reference_name)
+	if undetermined:
+		try:
+			sync_payment(undetermined, source="start")
+		except TamaraAPIError as e:
+			log_api_error("Tamara verification failed", e, {"tamara_payment": undetermined})
+		if _undetermined_session(reference_doctype, reference_name):
+			frappe.throw(message("unknown", lang), title=_("Payment not verified"))
+
+	def build(pay_amount, reference):
+		if channel == CHANNEL_QR:
+			return build_qr_payload(
+				doc, amount=pay_amount, reference=reference, lang=lang, settings=settings, store_code=store_code
+			)
+		if channel == CHANNEL_SMS:
+			return build_sms_payload(
+				doc,
+				amount=pay_amount,
+				reference=reference,
+				lang=lang,
+				settings=settings,
+				phone=phone,
+				store_code=store_code,
+			)
 		return build_checkout_payload(
 			doc,
 			amount=pay_amount,
+			reference=reference,
 			channel=channel,
 			lang=lang,
 			settings=settings,
@@ -223,9 +315,16 @@ def start_session(
 			phone=phone,
 		)
 
+	# Every attempt has its own reference: Tamara treats each as a separate order.
+	attempt = frappe.db.count(
+		PAYMENT_DOCTYPE, {"reference_doctype": reference_doctype, "reference_name": reference_name}
+	)
+	reference = clip(f"{doc.name}-{attempt + 1}")
+
 	# Validate everything before touching an open session the customer may be using.
 	pay_amount = get_payable_amount(doc, amount)
-	payload = build(pay_amount)
+	_check_limits(pay_amount, settings)
+	payload = build(pay_amount, reference)
 
 	# Sessions are disposable — end any open one first. If the customer completed it meanwhile, the
 	# amount still due changes (or nothing is left: get_payable_amount throws).
@@ -234,25 +333,9 @@ def start_session(
 		doc.reload()
 		recomputed = get_payable_amount(doc, amount)
 		if recomputed != pay_amount:
-			pay_amount, payload = recomputed, build(recomputed)
+			pay_amount, payload = recomputed, build(recomputed, reference)
 
-	client = TamaraClient(settings)
-	try:
-		if channel == CHANNEL_INSTORE:
-			response = client.create_instore_session(payload)
-		else:
-			response = client.create_checkout(payload)
-	except TamaraAPIError as e:
-		log_api_error(
-			"Tamara session creation failed", e, {"reference": f"{reference_doctype} {reference_name}"}
-		)
-		frappe.throw(_unavailable_message(lang), title=_("Tamara unavailable"))
-
-	checkout_url = response.get("checkout_deeplink") or response.get("checkout_url")
-	if not response.get("order_id") or not checkout_url:
-		frappe.log_error(title="Tamara session without a link", message=dumps(response), defer_insert=True)
-		frappe.throw(message("unavailable", lang), title=_("Tamara unavailable"))
-
+	currency = (payload.get("total_amount") or payload["amount"])["currency"]
 	tp = frappe.get_doc(
 		{
 			"doctype": PAYMENT_DOCTYPE,
@@ -262,22 +345,56 @@ def start_session(
 			"customer": doc.get("customer"),
 			"channel": channel,
 			"lang": lang,
-			"order_id": response["order_id"],
-			"checkout_id": response.get("checkout_id"),
+			"merchant_reference": reference,
+			"request_state": "Sent",
 			"status": NEW,
 			"amount": pay_amount,
-			"currency": payload["total_amount"]["currency"],
-			"is_test": 1 if is_sandbox(settings) else 0,
+			"currency": currency,
+			"is_test": 1 if is_sandbox(account) else 0,
 			"payment_type": payload.get("payment_type"),
-			"checkout_url": checkout_url,
-			"qr_code": make_qr_data_uri(checkout_url) if channel == CHANNEL_INSTORE else None,
-			"buyer_phone": payload.get("phone_number") or payload.get("consumer", {}).get("phone_number"),
+			"pos_profile": pos_profile,
+			"device_id": device_id if channel == CHANNEL_QR else None,
+			"store_code": store_code,
+			"buyer_phone": payload.get("phone_number") or (payload.get("consumer") or {}).get("phone_number"),
 			"success_return_url": return_urls.get("success"),
 			"cancel_return_url": return_urls.get("cancel"),
 			"failure_return_url": return_urls.get("failure"),
 		}
-	)
-	tp.insert(ignore_permissions=True)
+	).insert(ignore_permissions=True)
+	frappe.db.commit()
+
+	client = TamaraClient(account)
+	try:
+		if channel == CHANNEL_QR:
+			response = client.create_instore_qr(payload, device_id)
+		elif channel == CHANNEL_SMS:
+			response = client.create_instore_sms(payload)
+		else:
+			response = client.create_checkout(payload)
+	except TamaraAPIError as e:
+		log_api_error("Tamara session creation failed", e, {"tamara_payment": tp.name})
+		if e.is_connection_error or (e.status_code or 500) >= 500:
+			# It may have been created. The scheduler looks it up by its reference.
+			tp.db_set("request_state", "Unknown")
+			frappe.db.commit()
+			frappe.throw(message("unknown", lang), title=_("Payment not verified"))
+		tp.db_set({"request_state": "Refused", "status": CANCELED})
+		frappe.db.commit()
+		frappe.throw(_unavailable_message(lang), title=_("Tamara unavailable"))
+
+	checkout_url = response.get("checkout_deeplink") or response.get("checkout_url")
+	if not response.get("order_id") or not checkout_url:
+		frappe.log_error(title="Tamara session without a link", message=dumps(response), defer_insert=True)
+		tp.db_set("request_state", "Unknown")
+		frappe.db.commit()
+		frappe.throw(message("unknown", lang), title=_("Payment not verified"))
+
+	tp.request_state = "Created"
+	tp.order_id = response["order_id"]
+	tp.checkout_id = response.get("checkout_id")
+	tp.checkout_url = checkout_url
+	tp.qr_code = make_qr_data_uri(checkout_url) if channel == CHANNEL_QR else None
+	tp.save(ignore_permissions=True)
 	after_change(tp)
 	return summarize(tp)
 
@@ -285,7 +402,12 @@ def start_session(
 def cancel_open_sessions(reference_doctype: str, reference_name: str):
 	open_sessions = frappe.get_all(
 		PAYMENT_DOCTYPE,
-		filters={"reference_doctype": reference_doctype, "reference_name": reference_name, "status": NEW},
+		filters={
+			"reference_doctype": reference_doctype,
+			"reference_name": reference_name,
+			"status": NEW,
+			"order_id": ["is", "set"],
+		},
 		pluck="name",
 	)
 	for name in open_sessions:
@@ -325,8 +447,7 @@ def apply_order_data(tp, data: dict):
 	if not data:
 		return
 	tp.status = next_status(tp.status, data.get("status"))
-	if _amount(data.get("total_amount")) > 0:
-		tp.amount = _amount(data.get("total_amount"))
+	tp.verification_error = find_mismatch(tp, data)
 	if data.get("payment_type"):
 		tp.payment_type = data.get("payment_type")
 	if data.get("order_expiry_time"):
@@ -338,13 +459,13 @@ def apply_order_data(tp, data: dict):
 	tp.captured_amount = max(_amount(data.get("captured_amount")), _rows_total(tp.captures))
 	tp.refunded_amount = max(_amount(data.get("refunded_amount")), _rows_total(tp.refunds))
 	tp.canceled_amount = _amount(data.get("canceled_amount"))
-	if not tp.paid_at and compute_outcome(tp.status) == "paid":
+	if not tp.paid_at and compute_outcome(tp.status, tp.channel) == "paid" and not tp.verification_error:
 		tp.paid_at = now_datetime()
 	tp.raw_order = dumps(data)
 
 
 def _rows_total(rows) -> float:
-	return flt(sum(flt(row.amount) for row in rows), 2)
+	return flt(sum(flt(row.amount) for row in rows if row.get("state") in (None, "", "Succeeded")), 2)
 
 
 def _merge_rows(tp, table: str, id_field: str, entries: list):
@@ -353,21 +474,64 @@ def _merge_rows(tp, table: str, id_field: str, entries: list):
 	for entry in entries:
 		if not isinstance(entry, dict) or not entry.get(id_field):
 			continue
-		row = existing.get(entry[id_field]) or tp.append(table, {id_field: entry[id_field]})
+		row = existing.get(entry[id_field])
+		if not row and table == "refunds":
+			row = _find_undetermined_refund(tp, entry)
+		row = row or tp.append(table, {id_field: entry[id_field]})
+		row.set(id_field, entry[id_field])
 		row.amount = _amount(entry.get("total_amount"))
+		if table == "refunds":
+			row.state = "Succeeded"
 		row.tamara_created_at = from_tamara_datetime(entry.get("created_at"))
 		if table == "refunds":
 			row.capture_id = entry.get("capture_id")
+
+
+def _find_undetermined_refund(tp, entry):
+	"""A refund Tamara lists that we sent but never heard back about."""
+	merchant_refund_id = entry.get("merchant_refund_id")
+	open_rows = [row for row in tp.refunds if row.state in ("Pending", "Unknown") and not row.refund_id]
+	return next((r for r in open_rows if merchant_refund_id and r.merchant_refund_id == merchant_refund_id), None) or next(
+		(r for r in open_rows if flt(r.amount, 2) == _amount(entry.get("total_amount"))), None
+	)
+
+
+def _recover_order(tp, client) -> bool:
+	"""Look up by reference an order whose creation answer never reached us."""
+	try:
+		order = client.get_order_by_reference(tp.merchant_reference)
+	except TamaraAPIError as e:
+		if e.status_code != 404:
+			raise
+		# Tamara does not know it. Once the session could no longer be alive, the attempt is closed.
+		if time_diff_in_seconds(now_datetime(), tp.creation) > UNDETERMINED_SECONDS:
+			tp.request_state = "Refused"
+			tp.status = CANCELED
+		return False
+	tp.order_id = order.get("order_id")
+	tp.request_state = "Created"
+	return bool(tp.order_id)
+
+
+def _close_stale_refunds(tp):
+	"""Tamara's order is the authority: a refund it still does not list after this long did not happen,
+	and can be sent again. It keeps its merchant_refund_id for that."""
+	for row in tp.refunds:
+		if row.state == "Unknown" and time_diff_in_seconds(now_datetime(), row.modified or tp.modified) > UNDETERMINED_SECONDS:
+			row.state = "Failed"
 
 
 def sync_payment(name_or_order_id: str, source: str = "poll", client=None):
 	"""Retrieve the order from Tamara and process it (authorise, capture, settle). Idempotent."""
 	tp = get_tamara_payment(name_or_order_id)
 	settings = get_settings()
-	client = client or TamaraClient(settings)
+	client = client or TamaraClient(account_for(tp.company, settings))
 	_lock(tp)
+	if not tp.order_id and not _recover_order(tp, client):
+		return _finish_sync(tp, source)
 	order = client.get_order(tp.order_id)
 	apply_order_data(tp, order)
+	_close_stale_refunds(tp)
 	_process(tp, settings, client, order)
 	return _finish_sync(tp, source)
 
@@ -413,7 +577,14 @@ def _reference_cancelled(tp) -> bool:
 
 
 def _process(tp, settings, client, order):
-	if tp.status == APPROVED and not _reference_cancelled(tp):
+	if tp.verification_error:
+		frappe.log_error(title=f"Tamara order does not match {tp.name}", message=tp.verification_error)
+		return
+	# In-store orders are captured by Tamara. Calling authorise or capture on them is an error.
+	if tp.channel in IN_STORE_CHANNELS:
+		settle(tp, settings)
+		return
+	if tp.status == APPROVED and not settings.get("auto_authorise") and not _reference_cancelled(tp):
 		order = _authorise(tp, client) or order
 	if settings.get("auto_capture") and tp.status == AUTHORISED and not flt(tp.captured_amount):
 		if not _reference_cancelled(tp):
@@ -474,7 +645,7 @@ def capture_remaining(tp, settings, client, order=None):
 def settle(tp, settings=None):
 	"""Create accounting entries for captured money and refunds (idempotent)."""
 	settings = settings or get_settings()
-	if not settings.get("create_payment_entry"):
+	if not settings.get("create_payment_entry") or tp.verification_error:
 		return
 	errors = []
 
@@ -519,20 +690,28 @@ def _has_tamara_payment_row(reference, settings) -> bool:
 
 
 def cancel_session(name_or_order_id: str):
-	"""Cashier cancel / session timeout. Only an order the customer has not finished can be ended."""
+	"""Cashier cancel / session timeout. Only an order the customer has not finished can be ended.
+	A void is never taken as the result: the order is read back, as the customer may have just paid."""
 	tp = get_tamara_payment(name_or_order_id)
 	settings = get_settings()
-	client = TamaraClient(settings)
+	account = account_for(tp.company, settings)
+	client = TamaraClient(account)
 	_lock(tp)
+	if not tp.order_id and not _recover_order(tp, client):
+		tp.save(ignore_permissions=True)
+		if tp.request_state in ("Sent", "Unknown"):
+			frappe.db.commit()
+			frappe.throw(message("unknown", tp.lang), title=_("Payment not verified"))
+		return tp
 	order = None
 	if tp.status == NEW:
 		order = client.get_order(tp.order_id)
 		apply_order_data(tp, order)
 	ended = False
 	if tp.status == NEW:
-		if tp.channel == CHANNEL_INSTORE and tp.checkout_id:
+		if tp.channel in IN_STORE_CHANNELS and tp.checkout_id:
 			try:
-				client.void_session(tp.checkout_id, tp.order_id, settings.get("store_code"))
+				client.void_session(tp.checkout_id, tp.order_id, tp.store_code)
 				ended = True
 			except TamaraAPIError as e:
 				# 4xx: the session is already finished; the read below tells how.
@@ -553,9 +732,11 @@ def cancel_order(name_or_order_id: str):
 	"""Release an uncaptured amount (authorised, or the leftover after a partial capture)."""
 	tp = get_tamara_payment(name_or_order_id)
 	settings = get_settings()
-	client = TamaraClient(settings)
+	client = TamaraClient(account_for(tp.company, settings))
 	_lock(tp)
 	apply_order_data(tp, client.get_order(tp.order_id))
+	if tp.channel in IN_STORE_CHANNELS and tp.status not in PENDING_STATUSES:
+		frappe.throw(_("In-store orders are captured at payment. Use a refund."))
 	if tp.status in PENDING_STATUSES:
 		tp.save(ignore_permissions=True)
 		return cancel_session(tp.name)
@@ -570,8 +751,10 @@ def cancel_order(name_or_order_id: str):
 
 def capture_payment(name_or_order_id: str):
 	tp = get_tamara_payment(name_or_order_id)
+	if tp.channel in IN_STORE_CHANNELS:
+		frappe.throw(_("Tamara captures in-store orders itself."))
 	settings = get_settings()
-	client = TamaraClient(settings)
+	client = TamaraClient(account_for(tp.company, settings))
 	_lock(tp)
 	order = client.get_order(tp.order_id)
 	apply_order_data(tp, order)
@@ -585,12 +768,21 @@ def capture_payment(name_or_order_id: str):
 
 
 def refund_payment(name_or_order_id: str, amount, reason: str | None = None, credit_note: str | None = None):
-	"""Refund a captured amount. Tamara has no idempotency key: a failed call is read back, never repeated."""
+	"""Refund a captured amount. The attempt is committed before the call. A dropped answer leaves it
+	Unknown: further refunds wait until the order shows whether it went through, never a blind repeat."""
 	tp = get_tamara_payment(name_or_order_id)
 	settings = get_settings()
-	client = TamaraClient(settings)
+	client = TamaraClient(account_for(tp.company, settings))
 	_lock(tp)
 	apply_order_data(tp, client.get_order(tp.order_id))
+	_close_stale_refunds(tp)
+	if any(row.state in ("Pending", "Unknown") for row in tp.refunds):
+		tp.save(ignore_permissions=True)
+		frappe.db.commit()
+		frappe.throw(
+			_("An earlier refund is not verified yet. It is checked again automatically."),
+			title=_("Refund not confirmed"),
+		)
 
 	available = flt(flt(tp.captured_amount) - flt(tp.refunded_amount), 2)
 	if available <= 0:
@@ -601,42 +793,41 @@ def refund_payment(name_or_order_id: str, amount, reason: str | None = None, cre
 	if credit_note:
 		_validate_credit_note(tp, credit_note)
 
-	known = {row.refund_id for row in tp.refunds}
-	refunded_before = flt(tp.refunded_amount)
 	comment = clip(reason) or (f"Credit note {credit_note}" if credit_note else f"Refund for {tp.reference_name}")
+	failed = next((r for r in tp.refunds if r.state == "Failed" and flt(r.amount, 2) == amount), None)
+	row = failed or tp.append(
+		"refunds", {"merchant_refund_id": f"{tp.name}-R{len(tp.refunds) + 1}", "amount": amount}
+	)
+	row.state = "Pending"
+	row.comment = comment
+	row.credit_note = credit_note
+	row.requested_by = frappe.session.user
+	tp.save(ignore_permissions=True)
+	frappe.db.commit()
+
 	try:
-		result = client.refund(tp.order_id, money(amount, tp.currency), comment)
+		result = client.refund(tp.order_id, money(amount, tp.currency), comment, row.merchant_refund_id)
 	except TamaraAPIError as e:
-		if not e.is_connection_error:
-			raise
-		# It may have gone through. Only the order can tell; repeating could refund twice.
+		log_api_error("Tamara refund failed", e, {"tamara_payment": tp.name})
+		refused = not e.is_connection_error and (e.status_code or 500) < 500
+		row.state = "Failed" if refused else "Unknown"
 		_read_back(tp, client)
-		if flt(tp.refunded_amount) < flt(refunded_before + amount, 2):
-			tp.save(ignore_permissions=True)
-			frappe.db.commit()
+		tp.save(ignore_permissions=True)
+		frappe.db.commit()
+		if row.state != "Succeeded":
 			frappe.throw(
-				_("Tamara did not confirm the refund. Check the order with Sync before trying again."),
+				_("Tamara refused the refund.")
+				if refused
+				else _("Tamara did not confirm the refund. It is checked again automatically; do not repeat it."),
 				title=_("Refund not confirmed"),
 			)
-		result = {}
+		settle(tp, settings)
+		return _finish_sync(tp, "refund")
 
-	if result.get("refund_id") and result["refund_id"] not in known:
-		if not any(r.refund_id == result["refund_id"] for r in tp.refunds):
-			tp.append(
-				"refunds",
-				{
-					"refund_id": result["refund_id"],
-					"capture_id": result.get("capture_id"),
-					"amount": _amount(result.get("refunded_amount")) or amount,
-				},
-			)
+	row.state = "Succeeded"
+	row.refund_id = result.get("refund_id")
+	row.capture_id = result.get("capture_id")
 	_read_back(tp, client)
-	new_rows = [row for row in tp.refunds if row.refund_id not in known]
-	row = next((r for r in new_rows if flt(r.amount, 2) == amount), new_rows[0] if new_rows else None)
-	if row:
-		row.comment = comment
-		row.credit_note = credit_note
-		row.requested_by = frappe.session.user
 	tp.refunded_amount = max(flt(tp.refunded_amount), _rows_total(tp.refunds))
 	settle(tp, settings)
 	return _finish_sync(tp, "refund")
@@ -679,8 +870,13 @@ def find_payment_for_credit_note(credit_note: str):
 
 
 def summarize(tp) -> dict:
-	outcome = compute_outcome(tp.status)
-	key = {"pending": "pending", "paid": "success", "cancelled": "cancel", "failed": "failed"}[outcome]
+	outcome = compute_outcome(tp.status, tp.channel)
+	unverified = tp.request_state in ("Sent", "Unknown") or bool(tp.verification_error)
+	if unverified:
+		outcome = "pending"
+		key = "unknown"
+	else:
+		key = {"pending": "pending", "paid": "success", "cancelled": "cancel", "failed": "failed"}[outcome]
 	is_open = tp.status == NEW
 	return {
 		"name": tp.name,
@@ -688,6 +884,7 @@ def summarize(tp) -> dict:
 		"channel": tp.channel,
 		"status": tp.status,
 		"outcome": outcome,
+		"unverified": unverified,
 		"is_final": outcome != "pending",
 		"message": message(key, tp.lang),
 		"amount": flt(tp.amount, 2),
@@ -699,7 +896,7 @@ def summarize(tp) -> dict:
 		"checkout_url": tp.checkout_url if is_open else None,
 		"qr_code": tp.qr_code if is_open else None,
 		"buyer_phone": tp.buyer_phone,
-		"timeout_seconds": get_session_minutes() * 60 if tp.channel == CHANNEL_INSTORE else None,
+		"timeout_seconds": get_session_minutes() * 60 if tp.channel == CHANNEL_SMS else None,
 		"reference_doctype": tp.reference_doctype,
 		"reference_name": tp.reference_name,
 		"mode_of_payment": get_settings().get("mode_of_payment"),
@@ -724,7 +921,7 @@ def _update_reference_fields(tp):
 		return
 	# Show the most relevant attempt: the latest successful one, otherwise the latest one.
 	rows = get_reference_payments(tp.reference_doctype, tp.reference_name)
-	best = next((r for r in rows if compute_outcome(r.status) == "paid"), None) or (rows[0] if rows else None)
+	best = next((r for r in rows if compute_outcome(r.status, r.channel) == "paid"), None) or (rows[0] if rows else None)
 	if best:
 		frappe.db.set_value(
 			tp.reference_doctype,

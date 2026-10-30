@@ -8,7 +8,7 @@ from frappe.utils import cint
 
 from .client import TamaraAPIError
 from .service import compute_outcome, summarize, sync_payment_as_system
-from .utils import CHANNEL_INSTORE, PAYMENT_DOCTYPE, message, tamara_lang
+from .utils import IN_STORE_CHANNELS, PAYMENT_DOCTYPE, message, tamara_lang
 
 MAX_REFRESH_ATTEMPTS = 24  # ~2 minutes of "Confirming your payment…"
 
@@ -47,7 +47,7 @@ def get_result_context(context, kind: str):
 
 	lang = tamara_lang(tp.lang if tp else frappe.form_dict.get("lang"))
 	if tp:
-		outcome = compute_outcome(tp.status)
+		outcome = compute_outcome(tp.status, tp.channel)
 	else:
 		outcome = {"success": "pending", "cancel": "cancelled", "failure": "failed"}[kind]
 
@@ -63,7 +63,7 @@ def get_result_context(context, kind: str):
 			"failed": tp.failure_return_url or tp.cancel_return_url,
 			"cancelled": tp.cancel_return_url,
 		}.get(outcome)
-	offline = bool(tp and tp.channel == CHANNEL_INSTORE)
+	offline = bool(tp and tp.channel in IN_STORE_CHANNELS)
 
 	context.title = LABELS["title"][lang]
 	context.tamara = frappe._dict(

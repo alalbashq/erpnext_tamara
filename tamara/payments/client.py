@@ -33,10 +33,10 @@ class TamaraAPIError(frappe.ValidationError):
 
 
 class TamaraClient:
-	def __init__(self, settings=None):
-		self.settings = settings or get_settings()
-		self.base_url = get_api_base_url(self.settings)
-		self._token = get_api_token(self.settings)
+	def __init__(self, account=None):
+		account = account or get_settings()
+		self.base_url = get_api_base_url(account)
+		self._token = get_api_token(account)
 
 	def _request(self, method, path, *, safe_to_retry=False, **kwargs):
 		"""429 is always retried (nothing was processed). 5xx / network errors only for reads."""
@@ -51,8 +51,8 @@ class TamaraClient:
 					raise
 				time.sleep(min(2**attempt, MAX_RETRY_WAIT))
 
-	def _send(self, method, path, *, body=None, params=None, timeout=DEFAULT_TIMEOUT):
-		headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json"}
+	def _send(self, method, path, *, body=None, params=None, headers=None, timeout=DEFAULT_TIMEOUT):
+		headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json", **(headers or {})}
 		data = None
 		if body is not None:
 			headers["Content-Type"] = "application/json"
@@ -86,12 +86,17 @@ class TamaraClient:
 	def create_checkout(self, payload: dict) -> dict:
 		return self._request("POST", "/checkout", body=payload)
 
-	def create_instore_session(self, payload: dict) -> dict:
+	def create_instore_qr(self, payload: dict, device_id: str) -> dict:
+		return self._request("POST", "/checkout/in-store", body=payload, headers={"X-Device-Id": device_id})
+
+	def create_instore_sms(self, payload: dict) -> dict:
 		return self._request("POST", "/checkout/in-store-session", body=payload)
 
 	def void_session(self, checkout_id: str, order_id: str, store_code: str | None = None) -> dict:
-		body = {"order_id": order_id, "store_code": store_code}
-		return self._request("POST", f"/checkout/{checkout_id}/void", body=body)
+		params = {"order_id": order_id}
+		if store_code:
+			params["store_code"] = store_code
+		return self._request("POST", f"/checkout/{checkout_id}/void", params=params)
 
 	def get_payment_types(self, country: str, currency: str | None = None):
 		params = {"country": country, "currency": currency} if currency else {"country": country}
@@ -99,7 +104,11 @@ class TamaraClient:
 
 	# Orders
 	def get_order(self, order_id: str) -> dict:
-		return self._request("GET", f"/merchants/orders/{order_id}", safe_to_retry=True)
+		return self._request("GET", f"/orders/{order_id}", safe_to_retry=True)
+
+	def get_order_by_reference(self, reference_id: str) -> dict:
+		"""From Tamara's SDK; recovers an order whose creation response never reached us."""
+		return self._request("GET", f"/merchants/orders/reference-id/{reference_id}", safe_to_retry=True)
 
 	def authorise(self, order_id: str) -> dict:
 		# Repeating it is harmless: an order that is already authorised is only refused.
@@ -116,13 +125,17 @@ class TamaraClient:
 	def capture(self, payload: dict) -> dict:
 		return self._request("POST", "/payments/capture", body=payload)
 
-	def refund(self, order_id: str, amount: dict, comment: str) -> dict:
-		body = {"total_amount": amount, "comment": comment}
+	def refund(self, order_id: str, amount: dict, comment: str, merchant_refund_id: str) -> dict:
+		body = {"total_amount": amount, "comment": comment, "merchant_refund_id": merchant_refund_id}
 		return self._request("POST", f"/payments/simplified-refund/{order_id}", body=body)
 
 	# Webhooks
 	def register_webhook(self, url: str, events: list) -> dict:
-		return self._request("POST", "/webhooks", body={"url": url, "events": list(events)})
+		return self._request("POST", "/webhooks", body=_webhook_body(url, events))
 
 	def update_webhook(self, webhook_id: str, url: str, events: list) -> dict:
-		return self._request("PUT", f"/webhooks/{webhook_id}", body={"url": url, "events": list(events)})
+		return self._request("PUT", f"/webhooks/{webhook_id}", body=_webhook_body(url, events))
+
+
+def _webhook_body(url: str, events: list) -> dict:
+	return {"type": "order", "events": list(events), "url": url}

@@ -4,6 +4,8 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "merchant_refund_id",
+  "state",
   "refund_id",
   "capture_id",
   "amount",
@@ -15,6 +17,20 @@
   "requested_by"
  ],
  "fields": [
+  {
+   "fieldname": "merchant_refund_id",
+   "fieldtype": "Data",
+   "label": "Merchant Refund ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "Pending\nSucceeded\nUnknown\nFailed",
+   "read_only": 1,
+   "in_list_view": 1
+  },
   {
    "fieldname": "refund_id",
    "fieldtype": "Data",

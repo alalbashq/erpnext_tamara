@@ -30,8 +30,9 @@ frappe.ui.form.on("Tamara Payment", {
 				)
 			);
 		}
+		const online = !(doc.channel || "").startsWith("In-store");
 		const uncaptured = flt(doc.amount) - flt(doc.canceled_amount) - flt(doc.captured_amount);
-		if (["authorised", "partially_captured"].includes(doc.status) && uncaptured > 0 && is_manager) {
+		if (online && ["authorised", "partially_captured"].includes(doc.status) && uncaptured > 0 && is_manager) {
 			frm.add_custom_button(
 				__("Capture"),
 				() =>
@@ -81,6 +82,12 @@ frappe.ui.form.on("Tamara Payment", {
 					),
 				__("Actions")
 			);
+		}
+		if (doc.verification_error) {
+			frm.set_intro(__("This order does not match what was requested, so no money was recorded from it."), "red");
+		}
+		if (["Sent", "Unknown"].includes(doc.request_state)) {
+			frm.set_intro(__("Tamara's answer did not arrive. Do not start another payment until this is verified."), "orange");
 		}
 		if (doc.is_test) {
 			frm.set_intro(__("Test payment (Tamara sandbox)."), "yellow");

@@ -6,6 +6,7 @@
  "field_order": [
   "order_id",
   "event_type",
+  "fingerprint",
   "processing_status",
   "tamara_payment",
   "payload",
@@ -26,6 +27,13 @@
    "label": "Event",
    "read_only": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "fingerprint",
+   "fieldtype": "Data",
+   "label": "Fingerprint",
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "fieldname": "processing_status",

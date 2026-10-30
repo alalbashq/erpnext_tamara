@@ -3,8 +3,8 @@
 //   mysys_tamara.pay({ reference_doctype, reference_name, phone?, amount? })
 //     .then(({ outcome, payment }) => ...)   // outcome: paid | cancelled | failed | error
 //
-// Tamara texts the link to the customer; the same link is shown as a QR. Polled every 5 s,
-// and cancelled on timeout or when the cashier closes the dialog.
+// QR: shown on the screen for the customer to scan. SMS: Tamara texts the link to the customer.
+// Polled every 5 s. Closing the dialog keeps a sent SMS alive but ends a QR nobody scanned.
 
 frappe.provide("mysys_tamara");
 
@@ -76,7 +76,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 
 	show() {
 		this.dialog.show();
-		this.render_phone();
+		this.render_choice();
 	}
 
 	header() {
@@ -95,24 +95,27 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 		this.$body.html(`<div class="tamara-box">${html}</div>`);
 	}
 
-	render_phone() {
+	render_choice() {
+		const config = mysys_tamara.config();
 		this.render(`
 			${this.header()}
-			<div class="tamara-muted">${__("Tamara will send the payment link to this mobile number.")}</div>
-			<input class="form-control tamara-phone" type="tel" placeholder="${__("Customer mobile")}"
-				value="${frappe.utils.escape_html(this.opts.phone || "")}">
+			<div class="tamara-muted">${__("How will the customer pay?")}</div>
 			<div class="tamara-actions">
-				<button class="btn btn-primary btn-sm" data-action="start">${__("Send payment link")}</button>
+				${config.enable_qr ? `<button class="btn btn-primary btn-sm" data-channel="In-store QR">${__("Show QR code")}</button>` : ""}
+				${config.enable_sms ? `<button class="btn btn-default btn-sm" data-channel="In-store SMS">${__("Send link by SMS")}</button>` : ""}
 			</div>
+			${config.enable_sms ? `<input class="form-control tamara-phone" type="tel" placeholder="${__("Customer mobile")}"
+				value="${frappe.utils.escape_html(this.opts.phone || "")}">` : ""}
 		`);
-		this.$body.find('[data-action="start"]').on("click", () => {
+		this.$body.find("[data-channel]").on("click", (e) => {
+			const channel = $(e.currentTarget).attr("data-channel");
 			const phone = this.$body.find(".tamara-phone").val();
-			if (!phone) {
+			if (channel === "In-store SMS" && !phone) {
 				frappe.show_alert({ message: __("Enter the customer mobile number"), indicator: "orange" });
 				return;
 			}
 			this.opts.phone = phone;
-			this.start();
+			this.start(channel);
 		});
 	}
 
@@ -120,7 +123,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 		this.render(`${this.header()}<div class="text-muted">${text}</div><div class="tamara-icon">⏳</div>`);
 	}
 
-	start() {
+	start(channel) {
 		this.stop_timers();
 		this.rendered_waiting_for = null;
 		this.render_loading(__("Creating Tamara session…"));
@@ -128,7 +131,8 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 			.call("start_payment", {
 				reference_doctype: this.opts.reference_doctype,
 				reference_name: this.opts.reference_name,
-				phone: this.opts.phone,
+				channel,
+				phone: channel === "In-store SMS" ? this.opts.phone : null,
 				amount: this.opts.amount || null,
 				lang: frappe.boot.lang,
 			})
@@ -161,9 +165,11 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 			${this.header()}
 			${this.amount_html()}
 			${qr}
-			<div>${__("Payment link sent to")} <b>${frappe.utils.escape_html(p.buyer_phone || "")}</b></div>
-			<div class="tamara-muted">${__("The customer can open the link or scan the QR code.")}</div>
-			<div>${__("Time left")}: <span class="tamara-countdown">--:--</span></div>
+			${p.unverified ? `<div class="text-warning">${frappe.utils.escape_html(p.message || "")}</div>` : ""}
+			${p.channel === "In-store SMS"
+				? `<div>${__("Payment link sent to")} <b>${frappe.utils.escape_html(p.buyer_phone || "")}</b></div>
+				   <div>${__("Time left")}: <span class="tamara-countdown">--:--</span></div>`
+				: `<div class="tamara-muted">${__("Ask the customer to scan the QR code with the Tamara app.")}</div>`}
 			<div class="tamara-actions">
 				<button class="btn btn-primary btn-sm" data-action="check">${__("Check status")}</button>
 				<button class="btn btn-default btn-sm" data-action="cancel">${__("Cancel")}</button>
@@ -177,7 +183,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 		if (!this.poll_timer) {
 			this.poll_timer = setInterval(() => this.poll(false), mysys_tamara.POLL_MS);
 		}
-		if (!this.countdown_timer) {
+		if (!this.countdown_timer && this.payment.timeout_seconds) {
 			this.countdown_timer = setInterval(() => this.tick(), 1000);
 			this.tick();
 		}
@@ -190,7 +196,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 	}
 
 	tick() {
-		const timeout = (this.payment && this.payment.timeout_seconds) || 1800;
+		const timeout = (this.payment && this.payment.timeout_seconds) || 900;
 		const left = Math.max(0, timeout - Math.floor((Date.now() - (this.started_at || Date.now())) / 1000));
 		const mm = String(Math.floor(left / 60)).padStart(2, "0");
 		const ss = String(left % 60).padStart(2, "0");
@@ -244,7 +250,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 			</div>
 		`);
 		this.$body.find('[data-action="done"]').on("click", () => this.dialog.hide());
-		this.$body.find('[data-action="retry"]').on("click", () => this.render_phone());
+		this.$body.find('[data-action="retry"]').on("click", () => this.render_choice());
 	}
 
 	render_error() {
@@ -262,15 +268,15 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 		this.$body.find('[data-action="done"]').on("click", () => this.dialog.hide());
 		this.$body.find('[data-action="retry"]').on("click", () => {
 			this.outcome_override = null;
-			this.render_phone();
+			this.render_choice();
 		});
 	}
 
 	async on_hide() {
 		this.stop_timers();
 		frappe.realtime.off(mysys_tamara.EVENT, this.on_realtime);
-		// Closing the screen ends a session nobody finished, so it cannot be paid unnoticed.
-		if (this.payment && this.payment.outcome === "pending" && this.payment.status === "new") {
+		// A QR nobody scanned is ended, so it cannot be paid unnoticed. A sent SMS stays valid.
+		if (this.payment && this.payment.channel === "In-store QR" && this.payment.status === "new" && !this.payment.unverified) {
 			try {
 				const data = await mysys_tamara.call("cancel_payment", { tamara_payment: this.payment.name });
 				if (data) this.payment = data;

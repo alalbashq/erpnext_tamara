@@ -7,8 +7,7 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import flt, nowdate
 
-from tamara.payments import api, service, tasks, validations, webhook
-from tamara.payments.client import TamaraAPIError
+from tamara.payments import api, service, tasks, utils, validations, webhook
 from tamara.tests.fake_tamara import FakeTamara
 
 MODE = "Tamara Test"
@@ -89,8 +88,16 @@ class TamaraTestCase(FrappeTestCase):
 				"notification_token": "a-notification-token-long-enough-for-hs256",
 				"mode_of_payment": MODE,
 				"auto_capture": 1,
+				"auto_authorise": 0,
 				"create_payment_entry": 1,
 				"enable_online": 1,
+				"enable_qr": 1,
+				"enable_sms": 1,
+				"qr_platform": "TEST_POS_QR",
+				"default_device_id": "TEST-DEVICE",
+				"session_timeout": 15,
+				"min_order_amount": 0,
+				"max_order_amount": 0,
 			}
 		)
 		settings.save()
@@ -133,34 +140,71 @@ class TamaraTestCase(FrappeTestCase):
 			doc.submit()
 		return doc
 
-	def pay(self, doc, **kwargs):
+	def pay(self, doc, channel="In-store SMS", **kwargs):
 		"""Start a session and have the customer finish it."""
-		result = service.start_session(doc.doctype, doc.name, phone=PHONE, **kwargs)
+		result = service.start_session(doc.doctype, doc.name, channel, phone=PHONE, **kwargs)
 		self.fake.customer_pays(result["order_id"])
 		return result
 
-
-class TestLifecycle(TamaraTestCase):
-	def test_instore_payment_authorises_captures_and_records(self):
+	def online_invoice(self):
 		doc = self.invoice()
-		result = service.start_session(doc.doctype, doc.name, phone=PHONE)
+		address = frappe.get_doc(
+			{
+				"doctype": "Address",
+				"address_title": f"Tamara {doc.name}",
+				"address_type": "Billing",
+				"address_line1": "King Fahd Road",
+				"city": "Riyadh",
+				"country": "Saudi Arabia",
+				"links": [{"link_doctype": "Customer", "link_name": "Tamara Buyer"}],
+			}
+		).insert()
+		frappe.db.set_value(
+			"Sales Invoice", doc.name, {"customer_address": address.name, "contact_email": "buyer@example.com"}
+		)
+		doc.reload()
+		return doc
+
+
+class TestInStore(TamaraTestCase):
+	def test_sms_is_captured_by_tamara_and_recorded(self):
+		doc = self.invoice()
+		result = service.start_session(doc.doctype, doc.name, "In-store SMS", phone=PHONE)
 		self.assertEqual(result["outcome"], "pending")
-		self.assertTrue(result["qr_code"].startswith("data:image/png"))
 		body = next(c[2] for c in self.fake.calls if c[1] == "/checkout/in-store-session")
-		self.assertEqual(body["phone_number"], "966501234567")
-		self.assertEqual(body["order_reference_id"], doc.name)
+		self.assertEqual(body["phone_number"], "501234567")
+		self.assertEqual(body["order_reference_id"], f"{doc.name}-1")
+		self.assertEqual(body["order_number"], doc.name)
+		self.assertNotIn("expiry_time", body)
 
 		self.fake.customer_pays(result["order_id"])
 		tp = service.sync_payment(result["name"], source="test")
 		self.assertEqual(tp.status, "fully_captured")
 		self.assertEqual(flt(tp.captured_amount), 100)
-		self.assertEqual(len(tp.captures), 1)
 		self.assertTrue(tp.payment_entry)
 		self.assertEqual(flt(frappe.db.get_value("Sales Invoice", doc.name, "outstanding_amount")), 0)
 		pe = frappe.get_doc("Payment Entry", tp.payment_entry)
 		self.assertEqual(pe.paid_to, self.clearing)
 		self.assertEqual(pe.reference_no, tp.order_id)
 		self.assertEqual(frappe.db.get_value("Sales Invoice", doc.name, "custom_tamara_status"), "fully_captured")
+		# In-store: Tamara captures. Calling authorise or capture would be an error at Tamara.
+		self.assertFalse(any(c[1].endswith("/authorise") or c[1] == "/payments/capture" for c in self.fake.calls))
+
+	def test_qr_sends_device_and_platform_and_shows_the_link(self):
+		doc = self.invoice()
+		result = service.start_session(doc.doctype, doc.name, "In-store QR", device_id="TILL-7")
+		self.assertTrue(result["qr_code"].startswith("data:image/png"))
+		body = next(c[2] for c in self.fake.calls if c[1] == "/checkout/in-store")
+		self.assertEqual(body["platform"], "TEST_POS_QR")
+		self.assertEqual(body["amount"]["amount"], 100)
+		self.assertEqual(self.fake.headers.get("X-Device-Id") and frappe.db.get_value("Tamara Payment", result["name"], "device_id"), "TILL-7")
+
+	def test_qr_needs_the_approved_platform(self):
+		frappe.db.set_single_value("Tamara Settings", "qr_platform", "")
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		doc = self.invoice()
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, "In-store QR")
+		self.assertEqual(self.fake.calls, [])
 
 	def test_sync_is_idempotent(self):
 		doc = self.invoice()
@@ -168,23 +212,7 @@ class TestLifecycle(TamaraTestCase):
 		first = service.sync_payment(result["name"], source="test")
 		second = service.sync_payment(result["name"], source="test")
 		self.assertEqual(first.payment_entry, second.payment_entry)
-		self.assertEqual(sum(1 for c in self.fake.calls if c[1] == "/payments/capture"), 1)
-		self.assertEqual(sum(1 for c in self.fake.calls if c[1].endswith("/authorise")), 1)
-
-	def test_without_auto_capture_stays_authorised(self):
-		frappe.db.set_single_value("Tamara Settings", "auto_capture", 0)
-		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
-		doc = self.invoice()
-		result = self.pay(doc)
-		tp = service.sync_payment(result["name"], source="test")
-		self.assertEqual(tp.status, "authorised")
-		self.assertFalse(tp.payment_entry)
-		self.assertEqual(flt(frappe.db.get_value("Sales Invoice", doc.name, "outstanding_amount")), 100)
-		# The money is spoken for, so a second session cannot be started for it.
-		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
-		tp = service.capture_payment(tp.name)
-		self.assertEqual(tp.status, "fully_captured")
-		self.assertTrue(tp.payment_entry)
+		self.assertEqual(frappe.db.count("Payment Entry", {"reference_no": first.order_id, "docstatus": 1}), 1)
 
 	def test_declined(self):
 		doc = self.invoice()
@@ -194,12 +222,12 @@ class TestLifecycle(TamaraTestCase):
 		self.assertEqual(service.summarize(tp)["outcome"], "failed")
 		self.assertFalse(tp.payment_entry)
 
-	def test_cancel_voids_the_session(self):
+	def test_void_uses_the_query_string(self):
 		doc = self.invoice()
 		result = service.start_session(doc.doctype, doc.name, phone=PHONE)
 		tp = service.cancel_session(result["name"])
 		self.assertEqual(tp.status, "canceled")
-		self.assertTrue(any(c[1].endswith("/void") for c in self.fake.calls))
+		self.assertTrue(any(c[1].endswith("/void") and not c[2] for c in self.fake.calls))
 
 	def test_cancel_after_customer_paid_keeps_the_money(self):
 		doc = self.invoice()
@@ -209,42 +237,123 @@ class TestLifecycle(TamaraTestCase):
 		self.assertTrue(tp.payment_entry)
 		self.assertFalse(any(c[1].endswith("/void") for c in self.fake.calls))
 
-	def test_new_session_replaces_the_open_one(self):
+	def test_new_session_replaces_the_open_one_with_a_new_reference(self):
 		doc = self.invoice()
 		first = service.start_session(doc.doctype, doc.name, phone=PHONE)
 		second = service.start_session(doc.doctype, doc.name, phone=PHONE)
 		self.assertNotEqual(first["order_id"], second["order_id"])
 		self.assertEqual(frappe.db.get_value("Tamara Payment", first["name"], "status"), "canceled")
+		references = {o["order_reference_id"] for o in self.fake.orders.values()}
+		self.assertEqual(references, {f"{doc.name}-1", f"{doc.name}-2"})
 
 	def test_old_session_paid_meanwhile_blocks_a_second_one(self):
 		doc = self.invoice()
 		self.pay(doc)
 		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
 
-	def test_cancelled_invoice_is_not_authorised(self):
-		doc = self.invoice()
-		result = self.pay(doc)
-		doc.cancel()
-		tp = service.sync_payment(result["name"], source="test")
-		self.assertEqual(tp.status, "approved")
-		self.assertFalse(any(c[1].endswith("/authorise") for c in self.fake.calls))
-
 	def test_wrong_country_mobile_is_refused_before_any_call(self):
 		doc = self.invoice()
 		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone="+971501234567")
 		self.assertEqual(self.fake.calls, [])
 
-	def test_api_refusal_creates_no_record(self):
+	def test_amount_outside_merchant_limits_is_refused(self):
+		frappe.db.set_single_value("Tamara Settings", "max_order_amount", 50)
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		doc = self.invoice()
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
+		self.assertEqual(self.fake.calls, [])
+
+	def test_api_refusal_closes_the_attempt(self):
 		doc = self.invoice()
 		self.fake.fail_next["/checkout/in-store-session"] = 400
 		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
-		self.assertEqual(service.get_reference_payments(doc.doctype, doc.name), [])
+		row = service.get_reference_payments(doc.doctype, doc.name)[0]
+		self.assertEqual(row.request_state, "Refused")
+		self.assertEqual(row.status, "canceled")
+		# A refused attempt does not hold the sale back.
+		self.assertEqual(service.start_session(doc.doctype, doc.name, phone=PHONE)["outcome"], "pending")
 
 
-class TestFailures(TamaraTestCase):
-	def test_capture_timeout_after_processing_is_not_repeated(self):
+class TestAmbiguity(TamaraTestCase):
+	def test_dropped_answer_blocks_a_second_session_until_verified(self):
+		doc = self.invoice()
+		self.fake.timeout_after.add("/checkout/in-store-session")
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
+		row = service.get_reference_payments(doc.doctype, doc.name)[0]
+		self.assertEqual(row.request_state, "Unknown")
+		self.assertEqual(len(self.fake.orders), 1)
+		# The order exists at Tamara, so the next attempt finds it instead of opening a parallel one.
+		order_id = next(iter(self.fake.orders))
+		result = service.sync_payment(row.name, source="test")
+		self.assertEqual(result.order_id, order_id)
+		self.assertEqual(result.request_state, "Created")
+		self.fake.customer_pays(order_id)
+		tp = service.sync_payment(row.name, source="test")
+		self.assertEqual(tp.status, "fully_captured")
+		self.assertTrue(tp.payment_entry)
+
+	def test_request_that_never_arrived_closes_after_the_wait(self):
+		doc = self.invoice()
+		self.fake.fail_next["/checkout/in-store-session"] = "timeout"
+		self.fake.fail_next["/checkout/in-store-session/"] = "timeout"
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
+		row = service.get_reference_payments(doc.doctype, doc.name)[0]
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
+		frappe.db.set_value("Tamara Payment", row.name, "creation", "2020-01-01 00:00:00", update_modified=False)
+		tp = service.sync_payment(row.name, source="test")
+		self.assertEqual(tp.request_state, "Refused")
+		self.assertEqual(service.start_session(doc.doctype, doc.name, phone=PHONE)["outcome"], "pending")
+
+	def test_order_that_does_not_match_records_no_money(self):
 		doc = self.invoice()
 		result = self.pay(doc)
+		self.fake.orders[result["order_id"]]["total_amount"]["amount"] = 90
+		tp = service.sync_payment(result["name"], source="test")
+		self.assertTrue(tp.verification_error)
+		self.assertFalse(tp.payment_entry)
+		summary = service.summarize(tp)
+		self.assertEqual(summary["outcome"], "pending")
+		self.assertTrue(summary["unverified"])
+		self.assertEqual(flt(frappe.db.get_value("Sales Invoice", doc.name, "outstanding_amount")), 100)
+
+
+class TestOnline(TamaraTestCase):
+	def test_authorise_and_capture(self):
+		frappe.db.set_single_value("Tamara Settings", "auto_capture", 0)
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		doc = self.online_invoice()
+		result = self.pay(doc, "Online")
+		self.assertTrue(result["checkout_url"])
+		tp = service.sync_payment(result["name"], source="test")
+		self.assertEqual(tp.status, "authorised")
+		self.assertEqual(service.summarize(tp)["outcome"], "paid")
+		self.assertFalse(tp.payment_entry)
+		# The money is spoken for, so a second session cannot be started for it.
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
+		tp = service.capture_payment(tp.name)
+		self.assertEqual(tp.status, "fully_captured")
+		self.assertTrue(tp.payment_entry)
+
+	def test_auto_authorise_makes_no_call(self):
+		frappe.db.set_single_value("Tamara Settings", "auto_authorise", 1)
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		doc = self.online_invoice()
+		result = self.pay(doc, "Online")
+		tp = service.sync_payment(result["name"], source="test")
+		self.assertEqual(tp.status, "approved")
+		self.assertFalse(any(c[1].endswith("/authorise") for c in self.fake.calls))
+
+	def test_cancelled_invoice_is_not_authorised(self):
+		doc = self.online_invoice()
+		result = self.pay(doc, "Online")
+		doc.cancel()
+		tp = service.sync_payment(result["name"], source="test")
+		self.assertEqual(tp.status, "approved")
+		self.assertFalse(any(c[1].endswith("/authorise") for c in self.fake.calls))
+
+	def test_capture_timeout_after_processing_is_not_repeated(self):
+		doc = self.online_invoice()
+		result = self.pay(doc, "Online")
 		self.fake.timeout_after.add("/payments/capture")
 		tp = service.sync_payment(result["name"], source="test")
 		self.assertEqual(tp.status, "fully_captured")
@@ -252,38 +361,44 @@ class TestFailures(TamaraTestCase):
 		self.assertTrue(tp.payment_entry)
 
 	def test_capture_failure_is_retried_by_the_scheduler(self):
-		doc = self.invoice()
-		result = self.pay(doc)
+		doc = self.online_invoice()
+		result = self.pay(doc, "Online")
 		self.fake.fail_next["/payments/capture"] = 500
 		tp = service.sync_payment(result["name"], source="test")
 		self.assertEqual(tp.status, "authorised")
 		self.assertFalse(tp.payment_entry)
 		frappe.db.set_value("Tamara Payment", tp.name, "modified", "2020-01-01 00:00:00", update_modified=False)
-		with patch("tamara.payments.tasks.frappe.db.commit"):
-			tasks.poll_pending()
+		frappe.db.commit()
+		tasks.poll_pending()
 		tp.reload()
 		self.assertEqual(tp.status, "fully_captured")
 		self.assertTrue(tp.payment_entry)
 
-	def test_authorise_refused_because_already_authorised(self):
-		doc = self.invoice()
-		result = service.start_session(doc.doctype, doc.name, phone=PHONE)
-		self.fake.orders[result["order_id"]]["status"] = "approved"
-		self.fake.fail_next["/authorise"] = 409
-		self.fake.orders[result["order_id"]]["status"] = "authorised"
+	def test_cancel_order_before_capture(self):
+		frappe.db.set_single_value("Tamara Settings", "auto_capture", 0)
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		doc = self.online_invoice()
+		result = self.pay(doc, "Online")
 		tp = service.sync_payment(result["name"], source="test")
-		self.assertEqual(tp.status, "fully_captured")
+		tp = service.cancel_order(tp.name)
+		self.assertEqual(tp.status, "canceled")
+		self.assertEqual(flt(tp.canceled_amount), 100)
 
-	def test_unknown_session_expires_after_a_day(self):
+	def test_needs_address_and_email(self):
 		doc = self.invoice()
-		result = service.start_session(doc.doctype, doc.name, phone=PHONE)
-		del self.fake.orders[result["order_id"]]
-		frappe.db.set_value(
-			"Tamara Payment", result["name"], {"creation": "2020-01-01 00:00:00", "modified": "2020-01-01 00:00:00"}, update_modified=False
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, "Online", phone=PHONE)
+
+	def test_return_url_must_be_allowed(self):
+		doc = self.online_invoice()
+		self.assertRaises(
+			frappe.ValidationError,
+			service.start_session,
+			doc.doctype,
+			doc.name,
+			"Online",
+			phone=PHONE,
+			return_urls={"success": "https://evil.example/x"},
 		)
-		with patch("tamara.payments.tasks.frappe.db.commit"), patch("tamara.payments.tasks.frappe.db.rollback"):
-			tasks.poll_pending()
-		self.assertEqual(frappe.db.get_value("Tamara Payment", result["name"], "status"), "expired")
 
 
 class TestRefunds(TamaraTestCase):
@@ -307,8 +422,11 @@ class TestRefunds(TamaraTestCase):
 		self.assertEqual(result["status"], "fully_refunded")
 		tp.reload()
 		self.assertEqual(tp.refunds[0].credit_note, note.name)
+		self.assertEqual(tp.refunds[0].state, "Succeeded")
 		self.assertTrue(tp.refunds[0].payment_entry)
 		self.assertEqual(flt(frappe.db.get_value("Sales Invoice", note.name, "outstanding_amount")), 0)
+		body = next(c[2] for c in self.fake.calls if "simplified-refund" in c[1])
+		self.assertEqual(body["merchant_refund_id"], tp.refunds[0].merchant_refund_id)
 		# The same credit note cannot be refunded twice.
 		self.assertRaises(frappe.ValidationError, service.refund_payment, tp.name, 1, None, note.name)
 
@@ -319,31 +437,89 @@ class TestRefunds(TamaraTestCase):
 		self.assertEqual(flt(tp.refunded_amount), 30)
 		self.assertEqual(tp.refunds[0].comment, "damaged")
 		self.assertRaises(frappe.ValidationError, service.refund_payment, tp.name, 71)
+		tp = service.refund_payment(tp.name, 70)
+		self.assertEqual(tp.status, "fully_refunded")
+		self.assertEqual(len(tp.refunds), 2)
 
 	def test_refund_timeout_after_processing_is_not_repeated(self):
 		_doc, tp = self.captured()
 		self.fake.timeout_after.add("/simplified-refund/" + tp.order_id)
 		tp = service.refund_payment(tp.name, 30)
 		self.assertEqual(flt(tp.refunded_amount), 30)
+		self.assertEqual(tp.refunds[0].state, "Succeeded")
+		self.assertTrue(tp.refunds[0].refund_id)
 		self.assertEqual(sum(1 for c in self.fake.calls if "simplified-refund" in c[1]), 1)
 
-	def test_refund_timeout_not_processed_is_reported(self):
+	def test_refund_timeout_not_processed_blocks_until_verified(self):
 		_doc, tp = self.captured()
 		self.fake.fail_next["/simplified-refund/" + tp.order_id] = "timeout"
-		with patch("tamara.payments.service.frappe.db.commit"):
-			self.assertRaises(frappe.ValidationError, service.refund_payment, tp.name, 30)
+		self.assertRaises(frappe.ValidationError, service.refund_payment, tp.name, 30)
+		self.assertEqual(frappe.db.get_value("Tamara Payment Refund", {"parent": tp.name}, "state"), "Unknown")
+		# Not repeated, and no second refund until the first is settled either way.
+		self.assertRaises(frappe.ValidationError, service.refund_payment, tp.name, 30)
 		self.assertEqual(sum(1 for c in self.fake.calls if "simplified-refund" in c[1]), 1)
 		self.assertEqual(self.fake.orders[tp.order_id]["refunded_amount"]["amount"], 0)
+		# After the wait Tamara's order is final: it can go again, under the same merchant id.
+		first = frappe.db.get_value("Tamara Payment Refund", {"parent": tp.name}, ["name", "merchant_refund_id"], as_dict=True)
+		frappe.db.set_value("Tamara Payment Refund", first.name, "modified", "2020-01-01 00:00:00", update_modified=False)
+		tp = service.refund_payment(tp.name, 30)
+		self.assertEqual(flt(tp.refunded_amount), 30)
+		self.assertEqual(len(tp.refunds), 1)
+		self.assertEqual(tp.refunds[0].merchant_refund_id, first.merchant_refund_id)
 
-	def test_cancel_order_before_capture(self):
-		frappe.db.set_single_value("Tamara Settings", "auto_capture", 0)
+
+class TestAccounts(TamaraTestCase):
+	def test_company_account_is_used_and_webhook_token_is_tied_to_it(self):
+		import jwt
+
+		settings = frappe.get_doc("Tamara Settings")
+		settings.append(
+			"merchant_accounts",
+			{
+				"company": self.company,
+				"environment": "Sandbox",
+				"api_token": "company-token",
+				"notification_token": "the-companys-own-notification-token-long-enough",
+			},
+		)
+		settings.save()
 		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
-		doc = self.invoice()
-		result = self.pay(doc)
-		tp = service.sync_payment(result["name"], source="test")
-		tp = service.cancel_order(tp.name)
-		self.assertEqual(tp.status, "canceled")
-		self.assertEqual(flt(tp.canceled_amount), 100)
+		try:
+			seen = {}
+			original = self.fake.request
+
+			def spy(method, url, **kwargs):
+				seen[url] = kwargs["headers"]["Authorization"]
+				return original(method, url, **kwargs)
+
+			with patch("tamara.payments.client.requests.request", spy):
+				doc = self.invoice()
+				service.start_session(doc.doctype, doc.name, phone=PHONE)
+			self.assertTrue(all(v == "Bearer company-token" for v in seen.values()), seen)
+
+			account = utils.account_for(self.company)
+			own = jwt.encode({}, "the-companys-own-notification-token-long-enough", algorithm="HS256")
+			other = jwt.encode({}, "a-notification-token-long-enough-for-hs256", algorithm="HS256")
+			self.assertTrue(webhook.is_valid_token(own, account))
+			self.assertFalse(webhook.is_valid_token(other, account))
+		finally:
+			settings = frappe.get_doc("Tamara Settings")
+			settings.set("merchant_accounts", [])
+			settings.save()
+			frappe.db.commit()
+			frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+
+	def test_register_webhook(self):
+		with patch("tamara.payments.api.get_webhook_url", return_value="https://shop.example/hook"):
+			first = api.register_webhook()[0]
+			body = self.fake.webhooks[first["webhook_id"]]
+			self.assertEqual(body["type"], "order")
+			self.assertIn("order_approved", body["events"])
+			frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+			again = api.register_webhook()[0]
+		self.assertEqual(first["webhook_id"], again["webhook_id"])
+		self.assertEqual(len(self.fake.webhooks), 1)
+		frappe.db.set_single_value("Tamara Settings", "webhook_id", None)
 
 
 class TestInvoiceRows(TamaraTestCase):
@@ -367,32 +543,3 @@ class TestInvoiceRows(TamaraTestCase):
 		self.assertTrue(tp.settled_in_invoice)
 		tp = service.sync_payment(tp.name, source="test")
 		self.assertFalse(tp.payment_entry)
-
-
-class TestOnlineAndWebhook(TamaraTestCase):
-	def test_online_needs_address_and_email(self):
-		doc = self.invoice()
-		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, "Online", phone=PHONE)
-
-	def test_return_url_must_be_allowed(self):
-		doc = self.invoice()
-		self.assertRaises(
-			frappe.ValidationError,
-			service.start_session,
-			doc.doctype,
-			doc.name,
-			"Online",
-			phone=PHONE,
-			return_urls={"success": "https://evil.example/x"},
-		)
-
-	def test_register_webhook(self):
-		settings = frappe.get_doc("Tamara Settings")
-		with patch("tamara.payments.api.get_webhook_url", return_value="https://shop.example/hook"):
-			result = api.register_webhook()
-			self.assertTrue(result["webhook_id"])
-			self.assertIn("order_approved", self.fake.webhooks[result["webhook_id"]]["events"])
-			again = api.register_webhook()
-		self.assertEqual(result["webhook_id"], again["webhook_id"])
-		self.assertEqual(len(self.fake.webhooks), 1)
-		self.assertTrue(settings)

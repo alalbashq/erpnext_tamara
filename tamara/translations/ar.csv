@@ -84,3 +84,30 @@ Tamara payment not confirmed,دفعة تمارا غير مؤكدة
 Connected,متصل
 The webhook is not registered yet.,لم تُسجَّل الإشعارات بعد.
 Notification Token is missing: every webhook will be refused.,رمز الإشعارات غير موجود: ستُرفض كل الإشعارات.
+How will the customer pay?,كيف سيدفع العميل؟
+Show QR code,عرض رمز QR
+Send link by SMS,إرسال الرابط برسالة نصية
+Ask the customer to scan the QR code with the Tamara app.,اطلب من العميل مسح رمز QR بتطبيق تمارا.
+Enable QR,تفعيل QR
+Enable SMS,تفعيل الرسائل النصية
+QR Platform,منصة QR
+Default Device ID,معرف الجهاز الافتراضي
+Default Store Code,رمز المتجر الافتراضي
+SMS Session Expiry (minutes),مدة جلسة الرسالة النصية (بالدقائق)
+Minimum Order Amount,أدنى مبلغ للطلب
+Maximum Order Amount,أعلى مبلغ للطلب
+Merchant Accounts per Company,حسابات التاجر لكل شركة
+Merchant Accounts,حسابات التاجر
+Stores,المتاجر
+Tamara Authorises Automatically,تمارا تصرّح تلقائيًا
+Capture Authorised Online Orders Automatically,تحصيل طلبات الدفع الإلكتروني المصرّح بها تلقائيًا
+Online Order Processing,معالجة طلبات الدفع الإلكتروني
+Merchant Reference,المرجع لدى التاجر
+Request State,حالة الطلب
+Verification Error,خطأ التحقق
+Merchant Refund ID,معرف الاسترجاع لدى التاجر
+Payment not verified,الدفع غير مؤكد
+We could not verify the payment. Do not retry it until it is verified.,لم نتمكن من التحقق من الدفع؛ لا تعد محاولة الدفع قبل التحقق.
+This order does not match what was requested, so no money was recorded from it.,"هذا الطلب لا يطابق المطلوب، فلم يُسجَّل منه أي مبلغ."
+Tamara's answer did not arrive. Do not start another payment until this is verified.,لم يصل رد تمارا. لا تبدأ دفعة أخرى قبل التحقق.
+Tamara Reconciliation,مطابقة تمارا
