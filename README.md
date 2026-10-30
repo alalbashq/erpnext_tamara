@@ -1,10 +1,18 @@
 ### Tamara
 
-Tamara buy-now-pay-later payments for ERPNext: in-store (SMS link + QR) from Sales Invoice and
-Sales Order, online checkout API, automatic authorise and capture, Payment Entries and refunds.
+Tamara buy-now-pay-later payments for ERPNext and the MYSYS POS counter: in-store QR and SMS, an
+online checkout API, Payment Entries, refunds, signed webhooks, and a Tamara Reconciliation report.
 
-Tamara's plugin route (Salla, Zid, Shopify, Woo…) does not cover ERPNext, so this app uses the
-direct API. Endpoints follow Tamara's official SDK (github.com/tamara-solution/php-sdk).
+Endpoints follow the project's integration spec and Tamara's official SDK. Until the sandbox has
+confirmed them, treat these as assumptions:
+
+- `GET /orders/{id}` (Tamara's own SDK uses `/merchants/orders/{id}`).
+- Mobile numbers sent as `5XXXXXXXX` (`local_mobile` in `payments/utils.py`).
+- `GET /merchants/orders/reference-id/{ref}`, used to recover an order after a dropped answer.
+- The `orderId` parameter on return URLs.
+
+Not built yet, because they need Tamara's real schema or files: online eligibility pre-check,
+`risk_assessment` on online checkouts, and importing settlement reports.
 
 ### Installation
 
@@ -19,6 +27,8 @@ bench restart
 ### Setup (Tamara Settings)
 
 1. Enter the API Token and Notification Token from Tamara, and keep the environment on Sandbox.
+   A company with its own Tamara account gets a row under Merchant Accounts.
+   Set the QR Platform Tamara gave you, and store codes per POS Profile.
 2. Choose a Mode of Payment whose account per company is a clearing account for money due from Tamara.
 3. Press **Register webhook** (needs an HTTPS site), then **Test connection**.
 
