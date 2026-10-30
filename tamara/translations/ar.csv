@@ -1,0 +1,86 @@
+Pay with Tamara,ادفع مع تمارا
+Tamara,تمارا
+Tamara Settings,إعدادات تمارا
+Tamara Payment,دفعة تمارا
+Tamara Webhook Log,سجل إشعارات تمارا
+Enable Tamara,تفعيل تمارا
+Environment,البيئة
+Sandbox,تجريبية
+Production,فعلية
+API Token,رمز API
+Notification Token,رمز الإشعارات
+Public Key,المفتاح العام
+Mode of Payment (Tamara),طريقة الدفع (تمارا)
+Payment Processing,معالجة الدفع
+Capture Authorised Orders Automatically,تحصيل الطلبات المصرّح بها تلقائيًا
+Create Payment Entries for Captures and Refunds,إنشاء قيود الدفع للتحصيل والاسترجاع
+Shipping Company on Captures,شركة الشحن عند التحصيل
+In-store Session Expiry (minutes),مدة جلسة المتجر (بالدقائق)
+Store Code,رمز المتجر
+Payment Type (Online),نوع الدفع (أونلاين)
+Instalments (Online),عدد الأقساط (أونلاين)
+Online Checkout (Website / Apps),الدفع الإلكتروني (الموقع والتطبيقات)
+Enable Online Checkout,تفعيل الدفع الإلكتروني
+Allowed Return URL Prefixes,بدايات روابط العودة المسموحة
+Success URL,رابط النجاح
+Cancel URL,رابط الإلغاء
+Failure URL,رابط الفشل
+Registered Webhook ID,معرف الإشعارات المسجل
+Tamara Connection,الاتصال بتمارا
+Tamara API,واجهة تمارا
+Last Connection Test,آخر اختبار اتصال
+Checked On,تم الفحص في
+Test connection,اختبار الاتصال
+Register webhook,تسجيل الإشعارات
+Tamara connection,الاتصال بتمارا
+Webhook registered,تم تسجيل الإشعارات
+Checking…,جارٍ الفحص…
+Registering…,جارٍ التسجيل…
+Tamara Status,حالة تمارا
+Tamara Order ID,رقم طلب تمارا
+Tamara Checkout ID,رقم جلسة تمارا
+Sandbox Payment,دفعة تجريبية
+Captured Amount,المبلغ المحصَّل
+Refunded Amount,المبلغ المسترجع
+Canceled Amount,المبلغ الملغى
+Captures and Refunds,التحصيلات والاسترجاعات
+Capture,تحصيل
+Refund,استرجاع
+Refund through Tamara,استرجاع عبر تمارا
+Refund sent to Tamara,أُرسل الاسترجاع إلى تمارا
+Refunding through Tamara…,جارٍ الاسترجاع عبر تمارا…
+Sync from Tamara,مزامنة من تمارا
+Cancel Session,إلغاء الجلسة
+Cancel this Tamara session?,إلغاء جلسة تمارا هذه؟
+Cancel uncaptured amount,إلغاء المبلغ غير المحصَّل
+Capture the remaining amount?,تحصيل المبلغ المتبقي؟
+Release the uncaptured amount back to the customer?,إعادة المبلغ غير المحصَّل إلى العميل؟
+Test mode,وضع تجريبي
+Test payment (Tamara sandbox).,دفعة تجريبية (بيئة تمارا التجريبية).
+Customer mobile,جوال العميل
+Tamara will send the payment link to this mobile number.,سترسل تمارا رابط الدفع إلى هذا الجوال.
+Send payment link,إرسال رابط الدفع
+Enter the customer mobile number,أدخل جوال العميل
+Creating Tamara session…,جارٍ إنشاء جلسة تمارا…
+Payment link sent to,أُرسل رابط الدفع إلى
+The customer can open the link or scan the QR code.,يمكن للعميل فتح الرابط أو مسح رمز QR.
+Time left,الوقت المتبقي
+Check status,التحقق من الحالة
+Try again,حاول مجددًا
+Tamara is currently unavailable. Please choose another payment method.,خدمة تمارا غير متاحة حاليًا. الرجاء اختيار طريقة دفع أخرى.
+Tamara payments,دفعات تمارا
+Finish Tamara payment,إكمال دفعة تمارا
+Tamara payment received. Submit the invoice to finish.,تم استلام دفعة تمارا. اعتمد الفاتورة للإنهاء.
+Tamara payments are disabled. Enable them in Tamara Settings.,دفعات تمارا معطلة. فعّلها من إعدادات تمارا.
+Please set the API Token in Tamara Settings.,أدخل رمز API في إعدادات تمارا.
+A customer mobile number is required for Tamara.,جوال العميل مطلوب للدفع عبر تمارا.
+Tamara needs a mobile number of the invoice's country. {0} is not one.,تحتاج تمارا إلى جوال من بلد الفاتورة. الرقم {0} ليس كذلك.
+Mobile number,رقم الجوال
+Tamara unavailable,تمارا غير متاحة
+Nothing is left to pay on {0} {1}.,لا يوجد مبلغ متبقٍّ على {0} {1}.
+Tamara did not confirm the refund. Check the order with Sync before trying again.,لم تؤكد تمارا الاسترجاع. راجع الطلب بالمزامنة قبل المحاولة مجددًا.
+Refund not confirmed,لم يتأكد الاسترجاع
+Tamara payment not confirmed,دفعة تمارا غير مؤكدة
+Connected,متصل
+The webhook is not registered yet.,لم تُسجَّل الإشعارات بعد.
+Notification Token is missing: every webhook will be refused.,رمز الإشعارات غير موجود: ستُرفض كل الإشعارات.

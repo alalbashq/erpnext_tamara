@@ -1,0 +1,32 @@
+<div class="container tamara-result" dir="{{ tamara.dir }}" lang="{{ tamara.lang }}">
+	<div class="tamara-result-card">
+		<div class="tamara-result-icon">
+			{% if tamara.outcome == "paid" %}✅{% elif tamara.outcome == "pending" %}⏳{% elif tamara.outcome == "failed" %}⛔{% else %}↩️{% endif %}
+		</div>
+		<p class="tamara-result-message">{{ tamara.message | e }}</p>
+		{% if tamara.summary and tamara.summary.reference_name %}
+		<p class="tamara-result-meta">{{ tamara.order_label }}: {{ tamara.summary.reference_name | e }}</p>
+		{% endif %}
+		{% if tamara.return_url %}
+		<a class="btn btn-primary" href="{{ tamara.return_url | e }}">{{ tamara.return_label }}</a>
+		{% elif tamara.close_hint %}
+		<p class="tamara-result-meta">{{ tamara.close_hint }}</p>
+		{% endif %}
+	</div>
+</div>
+<style>
+	.tamara-result { max-width: 560px; margin: 3rem auto; padding: 0 16px; }
+	.tamara-result-card { text-align: center; border: 1px solid var(--border-color, #e5e7eb); border-radius: 16px; padding: 32px 20px; }
+	.tamara-result-icon { font-size: 48px; line-height: 1; margin-bottom: 12px; }
+	.tamara-result-message { font-size: 18px; margin-bottom: 8px; }
+	.tamara-result-meta { color: var(--text-muted, #6b7280); font-size: 14px; }
+</style>
+{% if tamara.refresh %}
+<script>
+	setTimeout(function () {
+		var url = new URL(window.location.href);
+		url.searchParams.set("attempt", "{{ tamara.next_attempt }}");
+		window.location.replace(url.toString());
+	}, 5000);
+</script>
+{% endif %}

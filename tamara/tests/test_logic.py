@@ -1,0 +1,157 @@
+"""Pure-logic tests (no site / database needed).
+
+Run from the bench's sites folder: ../env/bin/python -m unittest tamara.tests.test_logic -v
+"""
+
+import time
+import unittest
+from unittest.mock import patch
+
+import frappe
+import jwt
+from frappe.utils import flt
+
+from tamara.payments import payload, service, utils, webhook
+
+_settings_patch = patch.object(frappe, "get_system_settings", return_value=None)
+
+
+def setUpModule():
+	_settings_patch.start()
+
+
+def tearDownModule():
+	_settings_patch.stop()
+
+
+def invoice(items, taxes=0.0, grand_total=None, rounded_total=None):
+	rows = [frappe._dict(r) for r in items]
+	net = sum(flt(r.get("net_amount", r.get("amount"))) for r in rows)
+	return frappe._dict(
+		doctype="Sales Invoice",
+		name="ACC-SINV-0001",
+		items=rows,
+		total_taxes_and_charges=taxes,
+		grand_total=grand_total if grand_total is not None else flt(net + taxes, 2),
+		rounded_total=rounded_total,
+		disable_rounded_total=0 if rounded_total else 1,
+	)
+
+
+def order_total(lines):
+	items = sum(i["total_amount"]["amount"] for i in lines["items"])
+	return flt(items + lines["tax"] - lines["discount"], 2)
+
+
+class TestOrderLines(unittest.TestCase):
+	def test_items_and_vat_add_up(self):
+		doc = invoice(
+			[
+				{"item_code": "A", "item_name": "Shoes", "qty": 2, "net_amount": 200},
+				{"item_code": "B", "item_name": "Bag", "qty": 1, "net_amount": 33.33},
+			],
+			taxes=35,
+		)
+		lines = payload.build_order_lines(doc, doc.grand_total, "SAR")
+		self.assertEqual(order_total(lines), 268.33)
+		self.assertEqual(lines["items"][0]["quantity"], 2)
+		self.assertEqual(lines["items"][0]["unit_price"]["amount"], 100)
+		self.assertEqual(lines["items"][0]["total_amount"]["amount"], 200)
+
+	def test_fractional_quantity_is_one_line(self):
+		doc = invoice([{"item_code": "A", "item_name": "Cloth", "qty": 1.5, "uom": "m", "net_amount": 15}])
+		lines = payload.build_order_lines(doc, 15, "SAR")
+		self.assertEqual(lines["items"][0]["quantity"], 1)
+		self.assertIn("1.5", lines["items"][0]["name"])
+
+	def test_rounding_down_becomes_discount(self):
+		doc = invoice([{"item_code": "A", "item_name": "A", "qty": 1, "net_amount": 100.4}], rounded_total=100)
+		lines = payload.build_order_lines(doc, 100, "SAR")
+		self.assertEqual(lines["discount"], 0.4)
+		self.assertEqual(order_total(lines), 100)
+
+	def test_partial_amount_is_a_summary_line(self):
+		doc = invoice([{"item_code": "A", "item_name": "A", "qty": 1, "net_amount": 100}])
+		lines = payload.build_order_lines(doc, 40, "SAR")
+		self.assertEqual(len(lines["items"]), 1)
+		self.assertEqual(order_total(lines), 40)
+
+
+class TestStatuses(unittest.TestCase):
+	def test_outcomes(self):
+		for status in ("new", "approved", "", "something_new"):
+			self.assertEqual(service.compute_outcome(status), "pending", status)
+		for status in ("authorised", "partially_captured", "fully_captured", "fully_refunded"):
+			self.assertEqual(service.compute_outcome(status), "paid", status)
+		self.assertEqual(service.compute_outcome("declined"), "failed")
+		self.assertEqual(service.compute_outcome("expired"), "cancelled")
+		self.assertEqual(service.compute_outcome("AUTHORISED"), "paid")
+
+	def test_next_status(self):
+		self.assertEqual(service.next_status("new", "approved"), "approved")
+		self.assertEqual(service.next_status("canceled", "new"), "canceled")
+		self.assertEqual(service.next_status("canceled", "approved"), "approved")
+		self.assertEqual(service.next_status("authorised", "made_up"), "authorised")
+
+
+class TestMobile(unittest.TestCase):
+	def test_saudi_formats(self):
+		for phone in ("0501234567", "501234567", "966501234567", "+966 50 123 4567", "00966501234567"):
+			self.assertEqual(utils.local_mobile(phone, "SAR"), "966501234567", phone)
+
+	def test_rejected(self):
+		for phone in ("+971501234567", "0112345678", "05012", "", None):
+			self.assertIsNone(utils.local_mobile(phone, "SAR"), phone)
+		self.assertEqual(utils.local_mobile("0501234567", "AED"), "971501234567")
+
+
+class TestCapturePayload(unittest.TestCase):
+	def test_full_capture_repeats_order_lines(self):
+		order = {
+			"items": [{"name": "x"}],
+			"tax_amount": {"amount": 15},
+			"shipping_amount": {"amount": 0},
+			"discount_amount": {"name": "", "amount": {"amount": 2}},
+			"captured_amount": {"amount": 0},
+		}
+		body = payload.build_capture_payload(order, "o1", 113, "SAR", "In-store")
+		self.assertEqual(body["items"], [{"name": "x"}])
+		self.assertEqual(body["tax_amount"]["amount"], 15)
+		self.assertEqual(body["discount_amount"]["amount"], 2)
+		self.assertEqual(body["total_amount"], {"amount": 113, "currency": "SAR"})
+
+	def test_remainder_is_a_summary_line(self):
+		order = {"items": [{"name": "x"}], "captured_amount": {"amount": 10}}
+		body = payload.build_capture_payload(order, "o1", 5, "SAR", None)
+		self.assertEqual(body["items"][0]["total_amount"]["amount"], 5)
+		self.assertEqual(body["tax_amount"]["amount"], 0)
+
+
+class FakeSettings(frappe._dict):
+	def get_password(self, fieldname, raise_exception=True):
+		return self.get(fieldname)
+
+
+class TestWebhookToken(unittest.TestCase):
+	SECRET = "a-notification-token-long-enough-for-hs256"
+	settings = FakeSettings(notification_token=SECRET)
+
+	def encode(self, key=None, algorithm="HS256", **claims):
+		return jwt.encode(claims, key or self.SECRET, algorithm=algorithm)
+
+	def test_signed_token_is_accepted(self):
+		self.assertTrue(webhook.is_valid_token(self.encode(iat=int(time.time())), self.settings))
+
+	def test_refused(self):
+		wrong = self.encode(key="another-key-that-is-long-enough-for-hs256")
+		none = jwt.encode({"a": 1}, None, algorithm="none")
+		expired = self.encode(exp=int(time.time()) - 3600)
+		for token in (wrong, none, expired, "garbage", "", None):
+			self.assertFalse(webhook.is_valid_token(token, self.settings), token)
+
+	def test_refused_without_a_configured_token(self):
+		self.assertFalse(webhook.is_valid_token(self.encode(), FakeSettings()))
+
+
+if __name__ == "__main__":
+	unittest.main()

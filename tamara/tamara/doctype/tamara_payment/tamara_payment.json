@@ -1,0 +1,373 @@
+{
+ "actions": [],
+ "creation": "2026-10-30 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_reference",
+  "reference_doctype",
+  "reference_name",
+  "company",
+  "customer",
+  "channel",
+  "column_break_reference",
+  "status",
+  "currency",
+  "amount",
+  "captured_amount",
+  "refunded_amount",
+  "canceled_amount",
+  "is_test",
+  "paid_at",
+  "section_tamara",
+  "order_id",
+  "checkout_id",
+  "payment_type",
+  "lang",
+  "column_break_tamara",
+  "buyer_phone",
+  "expires_at",
+  "checkout_url",
+  "qr_code",
+  "section_accounting",
+  "payment_entry",
+  "settled_in_invoice",
+  "column_break_accounting",
+  "settlement_error",
+  "section_transactions",
+  "captures",
+  "refunds",
+  "section_return_urls",
+  "success_return_url",
+  "cancel_return_url",
+  "failure_return_url",
+  "section_sync",
+  "last_synced_at",
+  "last_sync_source",
+  "raw_order"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_reference",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "label": "Reference DocType",
+   "options": "DocType",
+   "read_only": 1,
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "label": "Reference Name",
+   "options": "reference_doctype",
+   "read_only": 1,
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer",
+   "fieldtype": "Link",
+   "label": "Customer",
+   "options": "Customer",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "channel",
+   "fieldtype": "Select",
+   "label": "Channel",
+   "options": "In-store\nOnline\nMobile App",
+   "read_only": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_reference",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Tamara Status",
+   "options": "\nnew\napproved\nauthorised\npartially_captured\nfully_captured\npartially_refunded\nfully_refunded\ndeclined\ncanceled\nexpired",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "currency",
+   "fieldtype": "Link",
+   "label": "Currency",
+   "options": "Currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amount",
+   "fieldtype": "Currency",
+   "label": "Amount",
+   "options": "currency",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "captured_amount",
+   "fieldtype": "Currency",
+   "label": "Captured Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "refunded_amount",
+   "fieldtype": "Currency",
+   "label": "Refunded Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "canceled_amount",
+   "fieldtype": "Currency",
+   "label": "Canceled Amount",
+   "options": "currency",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_test",
+   "fieldtype": "Check",
+   "label": "Sandbox Payment",
+   "read_only": 1
+  },
+  {
+   "fieldname": "paid_at",
+   "fieldtype": "Datetime",
+   "label": "Paid At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_tamara",
+   "fieldtype": "Section Break",
+   "label": "Tamara"
+  },
+  {
+   "fieldname": "order_id",
+   "fieldtype": "Data",
+   "label": "Tamara Order ID",
+   "read_only": 1,
+   "unique": 1,
+   "no_copy": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "checkout_id",
+   "fieldtype": "Data",
+   "label": "Tamara Checkout ID",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "payment_type",
+   "fieldtype": "Data",
+   "label": "Payment Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "lang",
+   "fieldtype": "Data",
+   "label": "Language",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_tamara",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "buyer_phone",
+   "fieldtype": "Data",
+   "label": "Buyer Phone",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Datetime",
+   "label": "Expires At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "checkout_url",
+   "fieldtype": "Small Text",
+   "label": "Checkout URL",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "qr_code",
+   "fieldtype": "Long Text",
+   "label": "QR Code",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "section_accounting",
+   "fieldtype": "Section Break",
+   "label": "Accounting"
+  },
+  {
+   "fieldname": "payment_entry",
+   "fieldtype": "Link",
+   "label": "Payment Entry",
+   "options": "Payment Entry",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "settled_in_invoice",
+   "fieldtype": "Check",
+   "label": "Recorded in Invoice Payments",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_accounting",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "settlement_error",
+   "fieldtype": "Small Text",
+   "label": "Settlement Error",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "section_transactions",
+   "fieldtype": "Section Break",
+   "label": "Captures and Refunds"
+  },
+  {
+   "fieldname": "captures",
+   "fieldtype": "Table",
+   "label": "Captures",
+   "options": "Tamara Payment Capture",
+   "read_only": 1
+  },
+  {
+   "fieldname": "refunds",
+   "fieldtype": "Table",
+   "label": "Refunds",
+   "options": "Tamara Payment Refund",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_return_urls",
+   "fieldtype": "Section Break",
+   "label": "Return URLs",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "success_return_url",
+   "fieldtype": "Small Text",
+   "label": "Success Return URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cancel_return_url",
+   "fieldtype": "Small Text",
+   "label": "Cancel Return URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "failure_return_url",
+   "fieldtype": "Small Text",
+   "label": "Failure Return URL",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_sync",
+   "fieldtype": "Section Break",
+   "label": "Last Sync",
+   "collapsible": 1
+  },
+  {
+   "fieldname": "last_synced_at",
+   "fieldtype": "Datetime",
+   "label": "Last Synced At",
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_sync_source",
+   "fieldtype": "Data",
+   "label": "Last Sync Source",
+   "read_only": 1
+  },
+  {
+   "fieldname": "raw_order",
+   "fieldtype": "Code",
+   "label": "Last Order Response",
+   "options": "JSON",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-30 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tamara",
+ "name": "Tamara Payment",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Tamara Manager"
+  },
+  {
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Accounts User"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "TMR-.#####",
+ "naming_rule": "Expression (old style)",
+ "search_fields": "order_id,reference_name,customer",
+ "title_field": "reference_name",
+ "in_create": 1
+}
