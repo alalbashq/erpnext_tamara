@@ -1,7 +1,8 @@
 """Shared constants and helpers for the Tamara integration. Keep this module free of API calls.
 
-Endpoints and payloads follow Tamara's official SDK (github.com/tamara-solution/php-sdk) and
-docs.tamara.co. Statuses are lowercase, as Tamara sends them.
+Endpoints and payloads follow Tamara's official SDK (github.com/tamara-solution/php-sdk); the full
+pages of docs.tamara.co were not read, so check against them and the sandbox before going live.
+Statuses are lowercase, as Tamara sends them.
 """
 
 import json
