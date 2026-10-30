@@ -2,10 +2,10 @@
 
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 from .service import confirmed_amount, get_reference_payments
-from .utils import PAID_STATUSES, PAYMENT_DOCTYPE, account_for, clip, get_settings
+from .utils import PAID_STATUSES, PAYMENT_DOCTYPE, account_for, clip, dec, get_settings
 
 
 def _tamara_rows(doc, mode_of_payment):
@@ -28,6 +28,24 @@ def validate_tamara_payment_rows(doc, method=None):
 				"The {0} payment of {1} is not confirmed by Tamara (approved: {2}). Complete the Tamara payment first."
 			).format(mode_of_payment, claimed, approved),
 			title=_("Tamara payment not confirmed"),
+		)
+	# The row must carry all of it: anything left out would be money taken and recorded nowhere.
+	if claimed < approved - 0.01:
+		frappe.throw(
+			_("Tamara confirmed {0} but the {1} row says {2}.").format(approved, mode_of_payment, claimed),
+			title=_("Tamara payment not confirmed"),
+		)
+	_check_tenders_cover_the_invoice(doc)
+
+
+def _check_tenders_cover_the_invoice(doc):
+	"""sum(tenders) == invoice total when a Tamara sale completes; cash above it is change."""
+	total = dec(doc.get("rounded_total") if not cint(doc.get("disable_rounded_total")) and doc.get("rounded_total") else doc.grand_total)
+	tendered = dec(sum(flt(row.amount) for row in doc.get("payments") or [])) - dec(doc.get("change_amount"))
+	if tendered != total:
+		frappe.throw(
+			_("The payments add up to {0} but the invoice total is {1}.").format(tendered, total),
+			title=_("Payments do not match the total"),
 		)
 
 

@@ -6,8 +6,10 @@
  "field_order": [
   "section_general",
   "enabled",
+  "go_live_approved",
   "environment",
   "column_break_general",
+  "logo",
   "mode_of_payment",
   "section_keys",
   "api_token",
@@ -23,6 +25,7 @@
   "qr_platform",
   "column_break_instore",
   "session_timeout",
+  "enable_split_tender",
   "default_device_id",
   "store_code",
   "min_order_amount",
@@ -35,8 +38,19 @@
   "column_break_processing",
   "payment_type",
   "instalments",
+  "section_reliability",
+  "poll_interval_seconds",
+  "max_pending_duration",
+  "column_break_reliability",
+  "http_timeout",
+  "max_attempts",
+  "section_refunds",
+  "require_credit_note",
+  "refund_rules",
   "section_online",
   "enable_online",
+  "eligibility_timeout_ms",
+  "risk_category",
   "allowed_return_urls",
   "column_break_online",
   "success_url",
@@ -64,6 +78,12 @@
    "label": "Enable Tamara"
   },
   {
+   "fieldname": "go_live_approved",
+   "fieldtype": "Check",
+   "label": "Approved for Production",
+   "description": "Tick only after the sandbox tests pass and Tamara has issued production credentials. Production calls are refused without it."
+  },
+  {
    "fieldname": "environment",
    "fieldtype": "Select",
    "label": "Environment",
@@ -74,6 +94,12 @@
   {
    "fieldname": "column_break_general",
    "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "logo",
+   "fieldtype": "Attach Image",
+   "label": "Tamara Logo",
+   "description": "Tamara's official logo file. Nothing is shown when empty."
   },
   {
    "fieldname": "mode_of_payment",
@@ -164,6 +190,12 @@
    "description": "Tamara's default is 15. A longer one needs Tamara's approval."
   },
   {
+   "fieldname": "enable_split_tender",
+   "fieldtype": "Check",
+   "label": "Allow Split Payments",
+   "description": "Off until Tamara confirms a partial order amount for your account. A company's own row decides for that company."
+  },
+  {
    "fieldname": "default_device_id",
    "fieldtype": "Data",
    "label": "Default Device ID",
@@ -232,6 +264,58 @@
    "depends_on": "eval:doc.payment_type==\"PAY_BY_INSTALMENTS\""
   },
   {
+   "fieldname": "section_reliability",
+   "fieldtype": "Section Break",
+   "label": "Timings and Limits"
+  },
+  {
+   "fieldname": "poll_interval_seconds",
+   "fieldtype": "Int",
+   "label": "Screen Poll Interval (seconds)",
+   "default": "5"
+  },
+  {
+   "fieldname": "max_pending_duration",
+   "fieldtype": "Int",
+   "label": "Undetermined Request Wait (minutes)",
+   "default": "60",
+   "description": "After this, Tamara's answer about a request whose reply never arrived is taken as final."
+  },
+  {
+   "fieldname": "column_break_reliability",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "http_timeout",
+   "fieldtype": "Int",
+   "label": "HTTP Timeout (seconds)",
+   "default": "30"
+  },
+  {
+   "fieldname": "max_attempts",
+   "fieldtype": "Int",
+   "label": "Max Automatic Attempts",
+   "default": "5"
+  },
+  {
+   "fieldname": "section_refunds",
+   "fieldtype": "Section Break",
+   "label": "Refund Approvals"
+  },
+  {
+   "fieldname": "require_credit_note",
+   "fieldtype": "Check",
+   "label": "Refunds Need a Credit Note",
+   "default": "1"
+  },
+  {
+   "fieldname": "refund_rules",
+   "fieldtype": "Table",
+   "label": "Refund Rules",
+   "options": "Tamara Refund Rule",
+   "description": "Without a rule for the company, managers may request and another manager must approve."
+  },
+  {
    "fieldname": "section_online",
    "fieldtype": "Section Break",
    "label": "Online Checkout (Website / Apps)"
@@ -240,6 +324,20 @@
    "fieldname": "enable_online",
    "fieldtype": "Check",
    "label": "Enable Online Checkout"
+  },
+  {
+   "fieldname": "eligibility_timeout_ms",
+   "fieldtype": "Int",
+   "label": "Eligibility Check Timeout (ms)",
+   "default": "200"
+  },
+  {
+   "fieldname": "risk_category",
+   "fieldtype": "Select",
+   "label": "Business Category for Risk Details",
+   "options": "General\nTelecom\nTravel",
+   "default": "General",
+   "description": "Telecom and travel need extra risk details from your own systems, which ERPNext does not hold."
   },
   {
    "fieldname": "allowed_return_urls",

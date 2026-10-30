@@ -37,6 +37,10 @@
   "section_accounting",
   "payment_entry",
   "settled_in_invoice",
+  "internal_status",
+  "erp_posting_state",
+  "posting_attempts",
+  "next_posting_retry",
   "column_break_accounting",
   "verification_error",
   "settlement_error",
@@ -278,6 +282,36 @@
    "fieldname": "settled_in_invoice",
    "fieldtype": "Check",
    "label": "Recorded in Invoice Payments",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "internal_status",
+   "fieldtype": "Data",
+   "label": "Internal Status",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "erp_posting_state",
+   "fieldtype": "Select",
+   "label": "ERP Posting State",
+   "options": "\nNot Required\nPending\nPosted\nFailed",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "posting_attempts",
+   "fieldtype": "Int",
+   "label": "Posting Attempts",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "next_posting_retry",
+   "fieldtype": "Datetime",
+   "label": "Next Posting Retry",
    "read_only": 1,
    "no_copy": 1
   },

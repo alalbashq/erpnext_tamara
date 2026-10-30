@@ -11,8 +11,9 @@ import time
 import frappe
 import requests
 from frappe import _
+from frappe.utils import cint
 
-from .utils import get_api_base_url, get_api_token, get_settings
+from .utils import get_api_base_url, get_api_token, get_settings, is_sandbox
 
 DEFAULT_TIMEOUT = 30
 MAX_RETRIES = 2
@@ -35,6 +36,10 @@ class TamaraAPIError(frappe.ValidationError):
 class TamaraClient:
 	def __init__(self, account=None):
 		account = account or get_settings()
+		settings = get_settings()
+		if not is_sandbox(account) and not settings.get("go_live_approved"):
+			frappe.throw(_("Tamara Production is not approved yet in Tamara Settings."))
+		self.timeout = cint(settings.get("http_timeout")) or DEFAULT_TIMEOUT
 		self.base_url = get_api_base_url(account)
 		self._token = get_api_token(account)
 
@@ -51,7 +56,7 @@ class TamaraClient:
 					raise
 				time.sleep(min(2**attempt, MAX_RETRY_WAIT))
 
-	def _send(self, method, path, *, body=None, params=None, headers=None, timeout=DEFAULT_TIMEOUT):
+	def _send(self, method, path, *, body=None, params=None, headers=None, timeout=None):
 		headers = {"Authorization": f"Bearer {self._token}", "Accept": "application/json", **(headers or {})}
 		data = None
 		if body is not None:
@@ -59,7 +64,7 @@ class TamaraClient:
 			data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
 		try:
 			resp = requests.request(
-				method, f"{self.base_url}{path}", data=data, params=params, headers=headers, timeout=timeout
+				method, f"{self.base_url}{path}", data=data, params=params, headers=headers, timeout=timeout or self.timeout
 			)
 		except requests.Timeout:
 			raise TamaraAPIError(_("Tamara did not respond in time."), error_type="timeout")
@@ -101,6 +106,10 @@ class TamaraClient:
 	def get_payment_types(self, country: str, currency: str | None = None):
 		params = {"country": country, "currency": currency} if currency else {"country": country}
 		return self._request("GET", "/checkout/payment-types", params=params, safe_to_retry=True)
+
+	def check_eligibility(self, payload: dict, timeout_ms: int) -> dict:
+		"""A single short try: the checkout page never waits on it."""
+		return self._send("POST", "/pre-checkout/v1/eligibility", body=payload, timeout=timeout_ms / 1000)
 
 	# Orders
 	def get_order(self, order_id: str) -> dict:

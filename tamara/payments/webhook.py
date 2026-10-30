@@ -3,17 +3,16 @@
 - Authenticated by a JWT (HS256, signed with the merchant's Notification Token), sent both as
   `Authorization: Bearer <jwt>` and as `?tamaraToken=<jwt>`.
 - Body: {order_id, order_reference_id, event_type | order_status, data}.
-- Treated as notifications only: the order is re-read from the API in a background job.
-- Unknown order → 404 so Tamara retries; answer 200 fast otherwise.
+- Treated as notifications only (see events.py): the order is re-read from the API in a background job.
 """
 
-import hashlib
 import json
 
 import frappe
 import jwt
 
-from .utils import PAYMENT_DOCTYPE, account_for, all_accounts, dumps, get_secret, get_settings, normalize_status
+from . import events
+from .utils import all_accounts, get_secret, get_settings
 
 WEBHOOK_PATH = "/api/method/tamara.payments.webhook.handle"
 LEEWAY_SECONDS = 60
@@ -74,42 +73,4 @@ def handle():
 	if not isinstance(data, dict):
 		return _respond(400, "invalid payload")
 
-	order_id = data.get("order_id")
-	event = normalize_status(data.get("event_type") or data.get("order_status"))
-	fingerprint = hashlib.sha256(raw).hexdigest()
-	if frappe.db.exists("Tamara Webhook Log", {"fingerprint": fingerprint, "processing_status": "Processed"}):
-		return "ok"  # a repeat of an event already handled
-	log = frappe.get_doc(
-		{
-			"doctype": "Tamara Webhook Log",
-			"order_id": order_id,
-			"event_type": event,
-			"fingerprint": fingerprint,
-			"payload": dumps(data),
-			"processing_status": "Queued",
-		}
-	).insert(ignore_permissions=True)
-
-	tamara_payment = order_id and frappe.db.get_value(PAYMENT_DOCTYPE, {"order_id": order_id}, "name")
-	if not tamara_payment:
-		log.db_set("processing_status", "Unknown Order", update_modified=False)
-		frappe.db.commit()
-		# Non-200 makes Tamara retry: the order may not be committed yet on our side.
-		return _respond(404, "unknown order")
-
-	# The token must be of the account that owns this order, not just of some account on this site.
-	company = frappe.db.get_value(PAYMENT_DOCTYPE, tamara_payment, "company")
-	if not is_valid_token(token, account_for(company, settings)):
-		log.db_set("processing_status", "Failed", update_modified=False)
-		frappe.db.commit()
-		return _respond(401, "unauthorized")
-
-	log.db_set("tamara_payment", tamara_payment, update_modified=False)
-	frappe.enqueue(
-		"tamara.payments.service.sync_payment_job",
-		queue="short",
-		tamara_payment=tamara_payment,
-		webhook_log=log.name,
-		enqueue_after_commit=True,
-	)
-	return "ok"
+	return events.receive(data, raw, token, settings, _respond)

@@ -8,7 +8,7 @@
 
 frappe.provide("mysys_tamara");
 
-mysys_tamara.POLL_MS = 5000;
+mysys_tamara.poll_ms = () => Math.max(Number(mysys_tamara.config().poll_seconds) || 5, 3) * 1000;
 mysys_tamara.EVENT = "tamara_payment_update";
 
 mysys_tamara.is_enabled = () => !!(frappe.boot.tamara && frappe.boot.tamara.enabled);
@@ -83,7 +83,8 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 		const test = mysys_tamara.config().test_mode
 			? `<span class="tamara-test">${__("Test mode")}</span>`
 			: "";
-		return `<b>${__("Tamara")}</b>${test}`;
+		const logo = mysys_tamara.config().logo;
+		return `${logo ? `<img src="${frappe.utils.escape_html(logo)}" alt="${__("Tamara")}" style="height:28px">` : `<b>${__("Tamara")}</b>`}${test}`;
 	}
 
 	amount_html() {
@@ -181,7 +182,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 
 	start_timers() {
 		if (!this.poll_timer) {
-			this.poll_timer = setInterval(() => this.poll(false), mysys_tamara.POLL_MS);
+			this.poll_timer = setInterval(() => this.poll(false), mysys_tamara.poll_ms());
 		}
 		if (!this.countdown_timer && this.payment.timeout_seconds) {
 			this.countdown_timer = setInterval(() => this.tick(), 1000);
@@ -311,8 +312,9 @@ mysys_tamara.refund_credit_note = (frm) => {
 					freeze: true,
 					freeze_message: __("Refunding through Tamara…"),
 				})
-				.then(() => {
-					frappe.show_alert({ message: __("Refund sent to Tamara"), indicator: "green" });
+				.then(({ message }) => {
+					// Sent at once, or waiting for approval: the server decides by the company's rules.
+					frappe.show_alert({ message: (message && message.request && message.message) || __("Refund sent to Tamara"), indicator: "green" });
 					frm.reload_doc();
 				}),
 		__("Refund through Tamara"),

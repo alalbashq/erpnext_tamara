@@ -6,10 +6,22 @@ server-side for guests should call `tamara.payments.service.start_session(...)` 
 
 import frappe
 from frappe import _
+from frappe.rate_limiter import rate_limit
+from frappe.utils import flt
 
 from . import service
-from .client import TamaraAPIError
-from .utils import CHANNEL_APP, CHANNEL_ONLINE, PAYMENT_METHOD_NAME, SUPPORTED_CURRENCIES, get_settings, is_sandbox, tamara_lang
+from .client import TamaraAPIError, TamaraClient
+from .payload import build_eligibility_payload
+from .utils import (
+	CHANNEL_APP,
+	CHANNEL_ONLINE,
+	PAYMENT_METHOD_NAME,
+	SUPPORTED_CURRENCIES,
+	get_int_setting,
+	get_settings,
+	is_sandbox,
+	tamara_lang,
+)
 
 
 def _check_access(doc):
@@ -36,6 +48,29 @@ def get_config(lang: str | None = None):
 			}
 		)
 	return config
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+@rate_limit(limit=60, seconds=600)
+def check_eligibility(amount: float, currency: str, phone: str | None = None, email: str | None = None):
+	"""is_eligible false greys Tamara out. No answer in time is not a refusal: Tamara stays offered."""
+	settings = get_settings()
+	if not settings.get("enabled") or not settings.get("enable_online"):
+		return {"available": False, "status": "disabled"}
+	currency = (currency or "").upper()
+	if currency not in SUPPORTED_CURRENCIES or flt(amount) <= 0:
+		return {"available": False, "status": "unsupported"}
+	timeout_ms = get_int_setting("eligibility_timeout_ms", 200, settings)
+	try:
+		result = TamaraClient(settings).check_eligibility(
+			build_eligibility_payload(amount, currency, phone, email), timeout_ms
+		)
+	except TamaraAPIError as e:
+		if not e.is_connection_error:
+			service.log_api_error("Tamara eligibility check failed", e)
+		return {"available": True, "status": "unknown"}
+	eligible = result.get("is_eligible", True) is not False
+	return {"available": eligible, "status": "eligible" if eligible else "not_eligible"}
 
 
 @frappe.whitelist(methods=["POST"])

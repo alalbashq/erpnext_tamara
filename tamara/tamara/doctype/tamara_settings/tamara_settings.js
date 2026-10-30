@@ -2,6 +2,18 @@
 // For license information, please see license.txt
 
 frappe.ui.form.on("Tamara Settings", {
+	setup(frm) {
+		for (const field of [
+			"tamara_clearing_account",
+			"tamara_fees_account",
+			"fees_vat_account",
+			"settlement_bank_account",
+		]) {
+			frm.set_query(field, "merchant_accounts", (doc, cdt, cdn) => ({
+				filters: { company: locals[cdt][cdn].company, is_group: 0 },
+			}));
+		}
+	},
 	refresh(frm) {
 		frm.add_custom_button(__("Test connection"), () =>
 			frappe

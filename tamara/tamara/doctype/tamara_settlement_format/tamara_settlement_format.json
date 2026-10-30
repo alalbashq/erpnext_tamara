@@ -1,0 +1,117 @@
+{
+ "actions": [],
+ "creation": "2026-10-30 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "format_name",
+  "col_order_id",
+  "col_order_reference_id",
+  "col_capture_id",
+  "col_refund_id",
+  "col_transaction_type",
+  "col_gross_amount",
+  "col_fee",
+  "col_fee_vat",
+  "col_net_amount",
+  "col_transaction_date",
+  "verified_real_format"
+ ],
+ "fields": [
+  {
+   "fieldname": "format_name",
+   "fieldtype": "Data",
+   "label": "Format Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "col_order_id",
+   "fieldtype": "Data",
+   "label": "Order ID Column"
+  },
+  {
+   "fieldname": "col_order_reference_id",
+   "fieldtype": "Data",
+   "label": "Order Reference Column"
+  },
+  {
+   "fieldname": "col_capture_id",
+   "fieldtype": "Data",
+   "label": "Capture ID Column"
+  },
+  {
+   "fieldname": "col_refund_id",
+   "fieldtype": "Data",
+   "label": "Refund ID Column"
+  },
+  {
+   "fieldname": "col_transaction_type",
+   "fieldtype": "Data",
+   "label": "Transaction Type Column"
+  },
+  {
+   "fieldname": "col_gross_amount",
+   "fieldtype": "Data",
+   "label": "Gross Amount Column",
+   "reqd": 1
+  },
+  {
+   "fieldname": "col_fee",
+   "fieldtype": "Data",
+   "label": "Fee Column"
+  },
+  {
+   "fieldname": "col_fee_vat",
+   "fieldtype": "Data",
+   "label": "Fee VAT Column"
+  },
+  {
+   "fieldname": "col_net_amount",
+   "fieldtype": "Data",
+   "label": "Net Amount Column"
+  },
+  {
+   "fieldname": "col_transaction_date",
+   "fieldtype": "Data",
+   "label": "Transaction Date Column"
+  },
+  {
+   "fieldname": "verified_real_format",
+   "fieldtype": "Check",
+   "label": "Verified Against a Real Tamara Report"
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-30 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tamara",
+ "name": "Tamara Settlement Format",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "role": "Accounts Manager"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:format_name",
+ "naming_rule": "By fieldname"
+}

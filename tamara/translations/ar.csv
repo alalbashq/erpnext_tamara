@@ -111,3 +111,37 @@ We could not verify the payment. Do not retry it until it is verified.,لم نت
 This order does not match what was requested, so no money was recorded from it.,"هذا الطلب لا يطابق المطلوب، فلم يُسجَّل منه أي مبلغ."
 Tamara's answer did not arrive. Do not start another payment until this is verified.,لم يصل رد تمارا. لا تبدأ دفعة أخرى قبل التحقق.
 Tamara Reconciliation,مطابقة تمارا
+Tamara Event,حدث تمارا
+Tamara Event Monitor,مراقبة أحداث تمارا
+Retry Processing,إعادة المعالجة
+Tamara Refund Request,طلب استرجاع تمارا
+Approve and Send,اعتماد وإرسال
+Reject,رفض
+Approve refund,اعتماد الاسترجاع
+Reject refund,رفض الاسترجاع
+Pending Approval,بانتظار الاعتماد
+Retry Posting,إعادة الترحيل
+Tamara has the money. The accounting entry is still pending, so this is not a failed payment.,المبلغ لدى تمارا. القيد المحاسبي ما زال معلقًا، وهذه ليست دفعة فاشلة.
+Tamara Settlement Batch,دفعة تسوية تمارا
+Tamara Settlement Format,صيغة تقرير تسوية تمارا
+Tamara Settlement Review,مراجعة تسويات تمارا
+Import Report,استيراد التقرير
+Reconcile Again,إعادة المطابقة
+Accept a Difference,قبول فرق
+Preview and Post,معاينة وترحيل
+Close Batch,إقفال الدفعة
+Reverse,عكس
+Post this Journal Entry?,ترحيل قيد اليومية هذا؟
+Map the report's columns,عيّن أعمدة التقرير
+Approved for Production,معتمد للإنتاج
+Allow Split Payments,السماح بالدفع المختلط
+Tamara Clearing Account,حساب تمارا الوسيط
+Tamara Fees Account,حساب رسوم تمارا
+Fees VAT Account,حساب ضريبة الرسوم
+Settlement Bank Account,الحساب البنكي للتسوية
+Refund Approvals,اعتمادات الاسترجاع
+Refund Rules,قواعد الاسترجاع
+Refunds Need a Credit Note,الاسترجاع يتطلب إشعار دائن
+Timings and Limits,المهل والحدود
+Tamara Logo,شعار تمارا
+Business Category for Risk Details,نوع النشاط لبيانات المخاطر

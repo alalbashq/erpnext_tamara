@@ -98,6 +98,12 @@ class TamaraTestCase(FrappeTestCase):
 				"session_timeout": 15,
 				"min_order_amount": 0,
 				"max_order_amount": 0,
+				"enable_split_tender": 0,
+				"require_credit_note": 0,
+				"go_live_approved": 0,
+				"max_attempts": 5,
+				"risk_category": "General",
+				"refund_rules": [],
 			}
 		)
 		settings.save()
@@ -237,10 +243,25 @@ class TestInStore(TamaraTestCase):
 		self.assertTrue(tp.payment_entry)
 		self.assertFalse(any(c[1].endswith("/void") for c in self.fake.calls))
 
+	def test_reload_resumes_the_open_session_instead_of_a_second_one(self):
+		doc = self.invoice()
+		first = service.start_session(doc.doctype, doc.name, phone=PHONE)
+		again = service.start_session(doc.doctype, doc.name, phone=PHONE)
+		self.assertEqual(first["order_id"], again["order_id"])
+		self.assertEqual(len(self.fake.orders), 1)
+
+	def test_paid_while_the_screen_was_gone_comes_back_as_paid(self):
+		doc = self.invoice()
+		first = service.start_session(doc.doctype, doc.name, phone=PHONE)
+		self.fake.customer_pays(first["order_id"])
+		again = service.start_session(doc.doctype, doc.name, phone=PHONE)
+		self.assertEqual(again["outcome"], "paid")
+		self.assertEqual(len(self.fake.orders), 1)
+
 	def test_new_session_replaces_the_open_one_with_a_new_reference(self):
 		doc = self.invoice()
 		first = service.start_session(doc.doctype, doc.name, phone=PHONE)
-		second = service.start_session(doc.doctype, doc.name, phone=PHONE)
+		second = service.start_session(doc.doctype, doc.name, "In-store QR")
 		self.assertNotEqual(first["order_id"], second["order_id"])
 		self.assertEqual(frappe.db.get_value("Tamara Payment", first["name"], "status"), "canceled")
 		references = {o["order_reference_id"] for o in self.fake.orders.values()}
@@ -249,7 +270,7 @@ class TestInStore(TamaraTestCase):
 	def test_old_session_paid_meanwhile_blocks_a_second_one(self):
 		doc = self.invoice()
 		self.pay(doc)
-		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, phone=PHONE)
+		self.assertRaises(frappe.ValidationError, service.start_session, doc.doctype, doc.name, "In-store QR")
 
 	def test_wrong_country_mobile_is_refused_before_any_call(self):
 		doc = self.invoice()
@@ -418,8 +439,8 @@ class TestRefunds(TamaraTestCase):
 	def test_refund_against_credit_note_records_payment(self):
 		doc, tp = self.captured()
 		note = self.credit_note(doc)
-		result = api.refund_payment(credit_note=note.name)
-		self.assertEqual(result["status"], "fully_refunded")
+		result = service.refund_payment(tp.name, 100, None, note.name)
+		self.assertEqual(result.status, "fully_refunded")
 		tp.reload()
 		self.assertEqual(tp.refunds[0].credit_note, note.name)
 		self.assertEqual(tp.refunds[0].state, "Succeeded")

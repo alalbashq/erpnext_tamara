@@ -1,18 +1,9 @@
 ### Tamara
 
-Tamara buy-now-pay-later payments for ERPNext and the MYSYS POS counter: in-store QR and SMS, an
-online checkout API, Payment Entries, refunds, signed webhooks, and a Tamara Reconciliation report.
-
-Endpoints follow the project's integration spec and Tamara's official SDK. Until the sandbox has
-confirmed them, treat these as assumptions:
-
-- `GET /orders/{id}` (Tamara's own SDK uses `/merchants/orders/{id}`).
-- Mobile numbers sent as `5XXXXXXXX` (`local_mobile` in `payments/utils.py`).
-- `GET /merchants/orders/reference-id/{ref}`, used to recover an order after a dropped answer.
-- The `orderId` parameter on return URLs.
-
-Not built yet, because they need Tamara's real schema or files: online eligibility pre-check,
-`risk_assessment` on online checkouts, and importing settlement reports.
+Tamara buy-now-pay-later payments for ERPNext, the MYSYS POS counter and the mobile sales app: in-store QR
+and SMS, an online checkout API, Payment Entries, refund approvals, an event log, settlement import and
+reconciliation. Status and test evidence: `TAMARA_COMPLETION_STATUS.md`. External needs:
+`TAMARA_GO_LIVE_BLOCKERS.md`. **Not ready for production until the sandbox tests pass.**
 
 ### Installation
 
@@ -24,13 +15,31 @@ bench build --app tamara
 bench restart
 ```
 
-### Setup (Tamara Settings)
+### Setup
 
-1. Enter the API Token and Notification Token from Tamara, and keep the environment on Sandbox.
-   A company with its own Tamara account gets a row under Merchant Accounts.
-   Set the QR Platform Tamara gave you, and store codes per POS Profile.
-2. Choose a Mode of Payment whose account per company is a clearing account for money due from Tamara.
-3. Press **Register webhook** (needs an HTTPS site), then **Test connection**.
+**Mode of Payment.** Create `Tamara`, with a clearing account per company. Add it to each POS Profile that offers it.
+
+**Tamara Settings.**
+
+1. Keep the environment on Sandbox. Enter the API and Notification Tokens.
+2. A company with its own Tamara account gets a row under Merchant Accounts, with its clearing, fees,
+   fees VAT and settlement bank accounts. Settlement posting needs that row.
+3. Set the QR Platform from Tamara, and a store code per POS Profile under Stores.
+4. Press **Register webhook** (needs HTTPS), then **Test connection**.
+5. Leave Allow Split Payments off until Tamara confirms partial amounts.
+
+**Refund Rules.** One row per company, or per POS Profile. Up to Send Without Approval it goes at once, up to
+Approver Limit the approver role decides, above it the escalation role. Nobody decides their own request.
+Without a rule, managers may request and another manager approves.
+
+**Settlement.** Create a Tamara Settlement Batch, attach the report, press Import Report and map its columns.
+Differences stop at Needs Review. A reconciled batch shows the Journal Entry before posting.
+
+### Migration and rollback
+
+`bench migrate` creates the DocTypes and two custom fields on Sales Invoice and Sales Order. No existing
+record changes. To roll back, disable Tamara in Tamara Settings: the POS and mobile screens hide it. Do not
+uninstall once real payments exist. Accounting is undone by reversing documents, never by deleting.
 
 ### Before going live
 

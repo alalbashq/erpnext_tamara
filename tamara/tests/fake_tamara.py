@@ -28,6 +28,7 @@ class FakeTamara:
 		self.fail_next = {}  # path suffix -> status code, or "timeout" (call not processed)
 		self.timeout_after = set()  # path suffix: processed, then the connection drops
 		self.webhooks = {}
+		self.eligible = True
 		self.params = {}
 		self.headers = {}
 
@@ -92,6 +93,8 @@ class FakeTamara:
 		if parts[0] == "orders" and len(parts) == 2 and method == "GET":
 			order = self.orders.get(parts[1])
 			return FakeResponse(200, order) if order else FakeResponse(404, {"message": "not found"})
+		if path == "/pre-checkout/v1/eligibility":
+			return FakeResponse(200, {"is_eligible": self.eligible})
 		if parts[0] == "orders" and parts[-1] == "authorise":
 			return self._authorise(parts[1])
 		if parts[0] == "orders" and parts[-1] == "cancel":
@@ -136,6 +139,7 @@ class FakeTamara:
 			"items": body.get("items") or [],
 			"transactions": {"captures": [], "refunds": [], "cancels": []},
 			"created_at": "2026-10-30T10:00:00Z",
+			"request_body": body,
 		}
 		return FakeResponse(
 			200,

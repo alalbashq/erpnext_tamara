@@ -4,5 +4,8 @@
 from frappe.model.document import Document
 
 
-class TamaraWebhookLog(Document):
-	pass
+class TamaraEventAttempt(Document):
+	def on_trash(self):
+		import frappe
+
+		frappe.throw(frappe._("Tamara event attempts cannot be deleted."))

@@ -10,6 +10,11 @@
   "notification_token",
   "public_key",
   "store_code",
+  "enable_split_tender",
+  "tamara_clearing_account",
+  "tamara_fees_account",
+  "fees_vat_account",
+  "settlement_bank_account",
   "webhook_id"
  ],
  "fields": [
@@ -51,6 +56,35 @@
    "fieldname": "store_code",
    "fieldtype": "Data",
    "label": "Store Code"
+  },
+  {
+   "fieldname": "enable_split_tender",
+   "fieldtype": "Check",
+   "label": "Allow Split Payments"
+  },
+  {
+   "fieldname": "tamara_clearing_account",
+   "fieldtype": "Link",
+   "label": "Tamara Clearing Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "tamara_fees_account",
+   "fieldtype": "Link",
+   "label": "Tamara Fees Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "fees_vat_account",
+   "fieldtype": "Link",
+   "label": "Fees VAT Account",
+   "options": "Account"
+  },
+  {
+   "fieldname": "settlement_bank_account",
+   "fieldtype": "Link",
+   "label": "Settlement Bank Account",
+   "options": "Account"
   },
   {
    "fieldname": "webhook_id",

@@ -9,7 +9,7 @@ settled) -> captured (our call, on fulfilment; Tamara settles captured orders on
 
 import frappe
 from frappe import _
-from frappe.utils import flt, get_url, now_datetime, time_diff_in_seconds
+from frappe.utils import add_to_date, cint, flt, get_url, now_datetime, time_diff_in_seconds
 
 from . import accounting
 from .client import TamaraAPIError, TamaraClient
@@ -43,11 +43,16 @@ from .utils import (
 	account_for,
 	as_administrator,
 	clip,
+	dec,
+	get_int_setting,
+	split_tender_allowed,
+	undetermined_seconds,
 	dumps,
 	ensure_enabled,
 	from_tamara_datetime,
 	get_session_minutes,
 	get_settings,
+	local_mobile,
 	get_store_code,
 	get_webhook_url,
 	is_sandbox,
@@ -59,8 +64,7 @@ from .utils import (
 )
 
 REALTIME_EVENT = "tamara_payment_update"
-# How long a dropped request stays undetermined before Tamara's answer is taken as final.
-UNDETERMINED_SECONDS = 3600
+PAID_POSTING_PENDING = "Paid / ERP Posting Pending"
 
 
 # ---------------------------------------------------------------------------
@@ -191,15 +195,21 @@ def get_payable_amount(doc, requested=None) -> float:
 		# Draft invoice: the cashier adds the Tamara row after the payment succeeds.
 		due = document_total(doc)
 
-	due = flt(due - unsettled_tamara_amount(doc.doctype, doc.name), 2)
-	if due <= 0:
+	# Worked out here from the document: what a screen sends is only a request.
+	remaining = dec(due) - dec(unsettled_tamara_amount(doc.doctype, doc.name))
+	if remaining <= 0:
 		frappe.throw(_("Nothing is left to pay on {0} {1}.").format(_(doc.doctype), doc.name))
 	if requested not in (None, "", 0, "0"):
-		requested = flt(requested, 2)
-		if requested <= 0 or requested > due + 0.005:
-			frappe.throw(_("Tamara amount must be between 0 and {0}.").format(due))
-		return requested
-	return due
+		wanted = dec(requested)
+		if wanted <= 0 or wanted > remaining:
+			frappe.throw(_("Tamara amount must be between 0 and {0}.").format(remaining))
+		if wanted < remaining and not split_tender_allowed(account_for(doc.company)):
+			frappe.throw(
+				_("Tamara must pay the whole {0} on this account. Split payments are not enabled.").format(remaining),
+				title=_("Split payment not allowed"),
+			)
+		return float(wanted)
+	return float(remaining)
 
 
 def get_merchant_urls(settings) -> dict:
@@ -227,6 +237,33 @@ def _undetermined_session(reference_doctype, reference_name):
 		},
 		"name",
 	)
+
+
+def _reuse_open_session(reference_doctype, reference_name, channel, amount, phone):
+	name = frappe.db.get_value(
+		PAYMENT_DOCTYPE,
+		{
+			"reference_doctype": reference_doctype,
+			"reference_name": reference_name,
+			"status": NEW,
+			"order_id": ["is", "set"],
+			"channel": channel,
+		},
+		"name",
+		order_by="creation desc",
+	)
+	if not name:
+		return None
+	tp = frappe.get_doc(PAYMENT_DOCTYPE, name)
+	if amount not in (None, "", 0, "0") and dec(amount) != dec(tp.amount):
+		return None
+	if channel == CHANNEL_SMS and phone and local_mobile(phone, tp.currency) != tp.buyer_phone:
+		return None
+	age = time_diff_in_seconds(now_datetime(), tp.creation)
+	if channel == CHANNEL_SMS and age > get_session_minutes() * 60:
+		return None
+	tp = sync_payment(name, source="resume")
+	return summarize(tp) if tp.status != CANCELED else None
 
 
 def _check_limits(amount, settings):
@@ -314,6 +351,11 @@ def start_session(
 			merchant_urls=get_merchant_urls(settings),
 			phone=phone,
 		)
+
+	# A reloaded screen or a second click gets the session already open, not another one.
+	reused = _reuse_open_session(reference_doctype, reference_name, channel, amount, phone)
+	if reused:
+		return reused
 
 	# Every attempt has its own reference: Tamara treats each as a separate order.
 	attempt = frappe.db.count(
@@ -504,7 +546,7 @@ def _recover_order(tp, client) -> bool:
 		if e.status_code != 404:
 			raise
 		# Tamara does not know it. Once the session could no longer be alive, the attempt is closed.
-		if time_diff_in_seconds(now_datetime(), tp.creation) > UNDETERMINED_SECONDS:
+		if time_diff_in_seconds(now_datetime(), tp.creation) > undetermined_seconds():
 			tp.request_state = "Refused"
 			tp.status = CANCELED
 		return False
@@ -517,7 +559,7 @@ def _close_stale_refunds(tp):
 	"""Tamara's order is the authority: a refund it still does not list after this long did not happen,
 	and can be sent again. It keeps its merchant_refund_id for that."""
 	for row in tp.refunds:
-		if row.state == "Unknown" and time_diff_in_seconds(now_datetime(), row.modified or tp.modified) > UNDETERMINED_SECONDS:
+		if row.state == "Unknown" and time_diff_in_seconds(now_datetime(), row.modified or tp.modified) > undetermined_seconds():
 			row.state = "Failed"
 
 
@@ -537,10 +579,15 @@ def sync_payment(name_or_order_id: str, source: str = "poll", client=None):
 
 
 def _finish_sync(tp, source):
+	_set_internal_status(tp)
 	tp.last_synced_at = now_datetime()
 	tp.last_sync_source = source
 	tp.save(ignore_permissions=True)
 	after_change(tp)
+	if tp.get("refunds"):
+		from .refunds import follow_refund_rows
+
+		follow_refund_rows(tp.name)
 	# Also persist when triggered from a GET request (redirect pages, status polling).
 	frappe.local.flags.commit = True
 	return tp
@@ -552,24 +599,9 @@ def sync_payment_as_system(name_or_order_id: str, source: str):
 		return sync_payment(name_or_order_id, source=source)
 
 
-def sync_payment_job(tamara_payment: str, webhook_log: str | None = None):
-	"""Background job for webhooks."""
-	try:
-		sync_payment_as_system(tamara_payment, source="webhook")
-		_update_webhook_log(webhook_log, "Processed")
-	except Exception:
-		frappe.db.rollback()
-		frappe.log_error(title="Tamara webhook processing failed", message=frappe.get_traceback())
-		_update_webhook_log(webhook_log, "Failed", frappe.get_traceback()[-2000:])
-		frappe.db.commit()
-		raise
-
-
-def _update_webhook_log(name, status, error=None):
-	if name and frappe.db.exists("Tamara Webhook Log", name):
-		frappe.db.set_value(
-			"Tamara Webhook Log", name, {"processing_status": status, "error": error}, update_modified=False
-		)
+def sync_payment_job(tamara_payment: str):
+	"""Background job after an invoice is submitted."""
+	sync_payment_as_system(tamara_payment, source="after_submit")
 
 
 def _reference_cancelled(tp) -> bool:
@@ -674,6 +706,49 @@ def settle(tp, settings=None):
 	tp.settlement_error = "\n\n".join(e[-1500:] for e in errors) or None
 	if errors:
 		frappe.log_error(title=f"Tamara settlement failed for {tp.name}", message=tp.settlement_error)
+	_update_posting_state(tp, settings, bool(errors))
+
+
+def _update_posting_state(tp, settings, failed: bool):
+	"""The money is safe at Tamara whatever happens here: a failed entry is retried, never a failed payment."""
+	if flt(tp.captured_amount) <= 0:
+		tp.erp_posting_state = None
+	elif tp.payment_entry or tp.settled_in_invoice:
+		tp.erp_posting_state = "Posted"
+		tp.next_posting_retry = None
+	elif failed:
+		tp.erp_posting_state = "Failed"
+		tp.posting_attempts = cint(tp.posting_attempts) + 1
+		wait_minutes = min(5 * 2 ** cint(tp.posting_attempts), 24 * 60)
+		within_limit = tp.posting_attempts < get_int_setting("max_attempts", 5, settings)
+		tp.next_posting_retry = add_to_date(now_datetime(), minutes=wait_minutes) if within_limit else None
+	else:
+		# The invoice is still a draft: it posts when the cashier submits it.
+		tp.erp_posting_state = "Pending"
+	_set_internal_status(tp)
+
+
+def _set_internal_status(tp):
+	if tp.verification_error:
+		tp.internal_status = "Needs Verification"
+	elif compute_outcome(tp.status, tp.channel) == "paid" and tp.erp_posting_state in ("Pending", "Failed"):
+		tp.internal_status = PAID_POSTING_PENDING
+	else:
+		tp.internal_status = {
+			"pending": "Pending",
+			"paid": "Paid",
+			"cancelled": "Cancelled",
+			"failed": "Declined",
+		}[compute_outcome(tp.status, tp.channel)]
+
+
+def retry_posting(name_or_order_id: str):
+	"""Manual retry: starts the automatic attempts over."""
+	tp = get_tamara_payment(name_or_order_id)
+	frappe.db.set_value(
+		PAYMENT_DOCTYPE, tp.name, {"posting_attempts": 0, "next_posting_retry": None}, update_modified=False
+	)
+	return sync_payment(tp.name, source="retry_posting")
 
 
 def _has_tamara_payment_row(reference, settings) -> bool:
@@ -767,7 +842,13 @@ def capture_payment(name_or_order_id: str):
 	return _finish_sync(tp, "capture")
 
 
-def refund_payment(name_or_order_id: str, amount, reason: str | None = None, credit_note: str | None = None):
+def refund_payment(
+	name_or_order_id: str,
+	amount,
+	reason: str | None = None,
+	credit_note: str | None = None,
+	merchant_refund_id: str | None = None,
+):
 	"""Refund a captured amount. The attempt is committed before the call. A dropped answer leaves it
 	Unknown: further refunds wait until the order shows whether it went through, never a blind repeat."""
 	tp = get_tamara_payment(name_or_order_id)
@@ -784,11 +865,11 @@ def refund_payment(name_or_order_id: str, amount, reason: str | None = None, cre
 			title=_("Refund not confirmed"),
 		)
 
-	available = flt(flt(tp.captured_amount) - flt(tp.refunded_amount), 2)
+	available = dec(tp.captured_amount) - dec(tp.refunded_amount)
 	if available <= 0:
 		frappe.throw(_("Only captured orders can be refunded. Use Cancel to release an uncaptured order."))
 	amount = flt(amount, 2)
-	if amount <= 0 or amount > available + 0.005:
+	if dec(amount) <= 0 or dec(amount) > available:
 		frappe.throw(_("Refund amount must be between 0 and {0}.").format(available))
 	if credit_note:
 		_validate_credit_note(tp, credit_note)
@@ -796,8 +877,10 @@ def refund_payment(name_or_order_id: str, amount, reason: str | None = None, cre
 	comment = clip(reason) or (f"Credit note {credit_note}" if credit_note else f"Refund for {tp.reference_name}")
 	failed = next((r for r in tp.refunds if r.state == "Failed" and flt(r.amount, 2) == amount), None)
 	row = failed or tp.append(
-		"refunds", {"merchant_refund_id": f"{tp.name}-R{len(tp.refunds) + 1}", "amount": amount}
+		"refunds", {"merchant_refund_id": merchant_refund_id or f"{tp.name}-R{len(tp.refunds) + 1}", "amount": amount}
 	)
+	if merchant_refund_id:
+		row.merchant_refund_id = merchant_refund_id
 	row.state = "Pending"
 	row.comment = comment
 	row.credit_note = credit_note
@@ -892,6 +975,9 @@ def summarize(tp) -> dict:
 		"captured_amount": flt(tp.captured_amount, 2),
 		"refunded_amount": flt(tp.refunded_amount, 2),
 		"canceled_amount": flt(tp.canceled_amount, 2),
+		"remaining_refundable": float(max(dec(tp.captured_amount) - dec(tp.refunded_amount), dec(0))),
+		"internal_status": tp.internal_status,
+		"erp_posting_state": tp.erp_posting_state,
 		"is_test": tp.is_test,
 		"checkout_url": tp.checkout_url if is_open else None,
 		"qr_code": tp.qr_code if is_open else None,

@@ -5,7 +5,7 @@ Rule: total_amount == Σ(item.total_amount) + shipping_amount + tax_amount - dis
 
 import frappe
 from frappe import _
-from frappe.utils import cint, flt, get_url
+from frappe.utils import cint, flt, get_url, getdate
 
 from .utils import (
 	CHANNEL_APP,
@@ -233,11 +233,51 @@ def build_checkout_payload(doc, *, amount, reference, channel, lang, settings, m
 		"shipping_amount": money(0, currency),
 		"merchant_url": merchant_urls,
 		"platform": "ERPNext",
+		"risk_assessment": build_risk_assessment(doc, settings),
 		"is_mobile": channel == CHANNEL_APP,
 	}
 	if payment_type == "PAY_BY_INSTALMENTS" and cint(settings.get("instalments")):
 		payload["instalments"] = cint(settings.instalments)
 	return payload
+
+
+def build_risk_assessment(doc, settings) -> dict:
+	"""Only what ERPNext really knows about this customer. Lines of business with their own required
+	details (telecom, travel) stop here: those come from the merchant's systems, and are never made up."""
+	if (settings.get("risk_category") or "General") != "General":
+		frappe.throw(
+			_("Requires Merchant Data: {0} checkouts need risk details ERPNext does not hold.").format(
+				settings.risk_category
+			)
+		)
+	if not doc.get("customer"):
+		return {}
+	customer = frappe.db.get_value("Customer", doc.customer, ["creation", "loyalty_program"], as_dict=True)
+	paid = frappe.get_all(
+		"Sales Invoice",
+		filters={"customer": doc.customer, "docstatus": 1, "is_return": 0, "outstanding_amount": ["<=", 0]},
+		fields=["posting_date"],
+		order_by="posting_date asc",
+	)
+	risk = {
+		"account_creation_date": getdate(customer.creation).strftime("%d-%m-%Y"),
+		"is_premium_customer": bool(customer.loyalty_program),
+		"total_order_count": len(paid),
+	}
+	if paid:
+		risk["date_first_paid"] = getdate(paid[0].posting_date).strftime("%d-%m-%Y")
+		risk["date_last_paid"] = getdate(paid[-1].posting_date).strftime("%d-%m-%Y")
+	return risk
+
+
+def build_eligibility_payload(amount, currency, phone=None, email=None) -> dict:
+	customer = {}
+	mobile = local_mobile(phone, currency)
+	if mobile:
+		customer["phone_number"] = mobile
+	if email:
+		customer["email"] = clip(email)
+	return {"order": money(amount, currency), "customer": customer}
 
 
 def _order_money(order, field, currency) -> dict:

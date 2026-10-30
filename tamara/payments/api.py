@@ -18,6 +18,7 @@ from .utils import (
 	SUPPORTED_CURRENCIES,
 	WEBHOOK_EVENTS,
 	all_accounts,
+	get_int_setting,
 	get_secret,
 	get_settings,
 	get_webhook_url,
@@ -87,7 +88,8 @@ def get_pos_config():
 				"currencies": SUPPORTED_CURRENCIES,
 				"enable_qr": bool(settings.get("enable_qr")),
 				"enable_sms": bool(settings.get("enable_sms")),
-				"poll_seconds": POLL_SECONDS,
+				"poll_seconds": get_int_setting("poll_interval_seconds", POLL_SECONDS, settings),
+				"logo": settings.get("logo"),
 				"test_mode": is_sandbox(settings),
 				"realtime_event": service.REALTIME_EVENT,
 			}
@@ -166,20 +168,62 @@ def refund_payment(
 	reason: str | None = None,
 	credit_note: str | None = None,
 ):
-	"""Refund a captured order, optionally linked to a credit note (creates the refund Payment Entry)."""
+	"""Ask for a refund. It goes out at once or waits for approval, by the company's refund rules."""
+	from . import refunds
+
+	return refunds.request_refund(tamara_payment, amount, reason, credit_note)
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_refund(request: str, note: str | None = None):
+	from . import refunds
+
+	return refunds.approve(request, note)
+
+
+@frappe.whitelist(methods=["POST"])
+def reject_refund(request: str, note: str | None = None):
+	from . import refunds
+
+	return refunds.reject(request, note)
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_posting(tamara_payment: str):
 	_only_managers()
-	amount = None if amount in (None, "") else flt(amount)
-	if credit_note:
-		_check_reference("Sales Invoice", credit_note)
-		tamara_payment = tamara_payment or service.find_payment_for_credit_note(credit_note)
-		if not amount:
-			note = frappe.db.get_value(
-				"Sales Invoice", credit_note, ["rounded_total", "grand_total"], as_dict=True
-			)
-			amount = abs(flt(note.rounded_total) or flt(note.grand_total))
-	if not tamara_payment:
-		frappe.throw(_("Select the Tamara payment to refund."))
-	return service.summarize(service.refund_payment(tamara_payment, amount, reason, credit_note))
+	return service.summarize(service.retry_posting(tamara_payment))
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_event(event: str):
+	_only_managers()
+	from . import events
+
+	return events.retry_manually(event)
+
+
+@frappe.whitelist()
+def get_customer_payments(customer: str, limit: int = 20):
+	"""A customer's Tamara history for the counter, within what this user may see."""
+	if not frappe.has_permission("Customer", "read", customer):
+		raise frappe.PermissionError
+	rows = frappe.get_all(
+		PAYMENT_DOCTYPE,
+		filters={"customer": customer},
+		pluck="name",
+		order_by="creation desc",
+		limit=min(int(limit or 20), 100),
+	)
+	results = []
+	for name in rows:
+		tp = frappe.get_doc(PAYMENT_DOCTYPE, name)
+		if frappe.has_permission(tp.reference_doctype, "read", tp.reference_name):
+			summary = service.summarize(tp)
+			summary.pop("qr_code", None)
+			summary.pop("buyer_phone", None)
+			summary["creation"] = tp.creation
+			results.append(summary)
+	return results
 
 
 # Settings ------------------------------------------------------------------

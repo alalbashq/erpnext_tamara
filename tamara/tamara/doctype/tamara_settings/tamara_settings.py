@@ -50,6 +50,8 @@ class TamaraSettings(Document):
 		companies = [row.company for row in self.merchant_accounts]
 		if len(companies) != len(set(companies)):
 			frappe.throw(_("A company can have one Tamara merchant account."))
+		self.validate_go_live()
+		self.validate_accounts()
 		if self.enabled and not self.api_token:
 			frappe.throw(_("Set the API Token before enabling Tamara."))
 		if self._token_changed() and self.webhook_id:
@@ -61,6 +63,26 @@ class TamaraSettings(Document):
 			)
 		if self.enabled:
 			self.warn_missing_accounts()
+
+	def validate_go_live(self):
+		production = [self, *self.merchant_accounts]
+		if any(row.environment == "Production" for row in production) and not self.go_live_approved:
+			frappe.throw(_("Production needs Approved for Production, after the sandbox tests pass."))
+		before = self.get_doc_before_save()
+		if self.go_live_approved and not (before and before.go_live_approved):
+			frappe.only_for("System Manager")
+
+	def validate_accounts(self):
+		for row in self.merchant_accounts:
+			for field in (
+				"tamara_clearing_account",
+				"tamara_fees_account",
+				"fees_vat_account",
+				"settlement_bank_account",
+			):
+				account = row.get(field)
+				if account and frappe.db.get_value("Account", account, "company") != row.company:
+					frappe.throw(_("Row {0}: account {1} is not of company {2}.").format(row.idx, account, row.company))
 
 	def _token_changed(self) -> bool:
 		before = self.get_doc_before_save()

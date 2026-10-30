@@ -76,12 +76,29 @@ frappe.ui.form.on("Tamara Payment", {
 							},
 							{ fieldname: "reason", fieldtype: "Data", label: __("Reason") },
 						],
-						(values) => act("refund_payment", values, __("Refunding…")),
+						(values) =>
+							frappe
+								.call({
+									method: "tamara.payments.api.refund_payment",
+									args: { tamara_payment: doc.name, ...values },
+									freeze: true,
+									freeze_message: __("Refunding…"),
+								})
+								.then(({ message }) => {
+									if (message && message.message) frappe.show_alert({ message: message.message });
+									frm.reload_doc();
+								}),
 						__("Refund through Tamara"),
 						__("Refund")
 					),
 				__("Actions")
 			);
+		}
+		if (is_manager && doc.erp_posting_state === "Failed") {
+			frm.add_custom_button(__("Retry Posting"), () => act("retry_posting", {}, __("Posting…")), __("Actions"));
+		}
+		if (doc.internal_status === "Paid / ERP Posting Pending") {
+			frm.set_intro(__("Tamara has the money. The accounting entry is still pending, so this is not a failed payment."), "orange");
 		}
 		if (doc.verification_error) {
 			frm.set_intro(__("This order does not match what was requested, so no money was recorded from it."), "red");

@@ -6,6 +6,7 @@ Statuses are lowercase, as Tamara sends them.
 """
 
 import json
+from decimal import ROUND_HALF_UP, Decimal
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -128,6 +129,24 @@ def get_secret(settings, fieldname: str) -> str | None:
 		return None
 	value = settings.get_password(fieldname, raise_exception=False)
 	return value.strip() if value else None
+
+
+def dec(value) -> Decimal:
+	"""Money for comparing and subtracting, rounded as ERPNext shows it (two places here)."""
+	return Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def get_int_setting(fieldname: str, default: int, settings=None) -> int:
+	settings = settings or get_settings()
+	return cint(settings.get(fieldname)) or default
+
+
+def undetermined_seconds(settings=None) -> int:
+	return get_int_setting("max_pending_duration", 60, settings) * 60
+
+
+def split_tender_allowed(account) -> bool:
+	return bool(account.get("enable_split_tender"))
 
 
 def account_for(company=None, settings=None):
@@ -271,6 +290,21 @@ def make_qr_data_uri(text: str) -> str:
 	return "data:image/png;base64," + qr.png_as_base64_str(scale=5, quiet_zone=2)
 
 
+SENSITIVE_KEY_PARTS = ("token", "phone", "email", "national", "first_name", "last_name", "address", "date_of_birth")
+
+
+def sanitize(data):
+	"""What is kept of an incoming payload: never tokens or the customer's personal details."""
+	if isinstance(data, dict):
+		return {
+			k: "***" if any(part in str(k).lower() for part in SENSITIVE_KEY_PARTS) else sanitize(v)
+			for k, v in data.items()
+		}
+	if isinstance(data, list):
+		return [sanitize(v) for v in data]
+	return data
+
+
 def dumps(data, limit=60000) -> str:
 	text = json.dumps(data, ensure_ascii=False, indent=1, default=str)
 	return text if len(text) <= limit else text[:limit]
@@ -290,6 +324,8 @@ def boot_session(bootinfo):
 			"currencies": SUPPORTED_CURRENCIES,
 			"enable_qr": settings.get("enable_qr"),
 			"enable_sms": settings.get("enable_sms"),
+			"poll_seconds": get_int_setting("poll_interval_seconds", 5, settings),
+			"logo": settings.get("logo"),
 		}
 	except Exception:
 		# Never break desk boot because of Tamara configuration.

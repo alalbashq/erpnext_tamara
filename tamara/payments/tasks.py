@@ -48,15 +48,28 @@ def poll_pending():
 		names += frappe.get_all(
 			PAYMENT_DOCTYPE,
 			filters={
+				"erp_posting_state": "Failed",
+				"next_posting_retry": ["<=", now_datetime()],
+			},
+			pluck="name",
+			order_by="modified asc",
+			limit=BATCH_SIZE,
+		)
+		# A capture whose invoice has been submitted since, or a sync that never finished.
+		names += frappe.get_all(
+			PAYMENT_DOCTYPE,
+			filters={
 				"status": ["in", [PARTIALLY_CAPTURED, FULLY_CAPTURED]],
-				"payment_entry": ["is", "not set"],
-				"settled_in_invoice": 0,
+				"erp_posting_state": ["in", ["", "Pending"]],
 				"modified": ["<", add_to_date(now_datetime(), minutes=-30)],
 			},
 			pluck="name",
 			order_by="modified asc",
 			limit=BATCH_SIZE,
 		)
+	from .events import retry_due_events
+
+	retry_due_events()
 	for name in dict.fromkeys(names):
 		row = frappe.db.get_value(PAYMENT_DOCTYPE, name, ["company", "is_test"], as_dict=True)
 		account = account_for(row.company, settings)

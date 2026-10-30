@@ -4,59 +4,56 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "order_id",
-  "event_type",
-  "fingerprint",
-  "processing_status",
-  "tamara_payment",
-  "payload",
+  "event",
+  "attempt",
+  "triggered_by",
+  "started_at",
+  "finished_at",
+  "outcome",
   "error"
  ],
  "fields": [
   {
-   "fieldname": "order_id",
-   "fieldtype": "Data",
-   "label": "Tamara Order ID",
+   "fieldname": "event",
+   "fieldtype": "Link",
+   "label": "Event",
+   "options": "Tamara Event",
    "read_only": 1,
    "in_list_view": 1,
    "search_index": 1
   },
   {
-   "fieldname": "event_type",
-   "fieldtype": "Data",
-   "label": "Event",
+   "fieldname": "attempt",
+   "fieldtype": "Int",
+   "label": "Attempt",
    "read_only": 1,
    "in_list_view": 1
   },
   {
-   "fieldname": "fingerprint",
+   "fieldname": "triggered_by",
    "fieldtype": "Data",
-   "label": "Fingerprint",
+   "label": "Triggered By",
    "read_only": 1,
-   "search_index": 1
+   "in_list_view": 1
   },
   {
-   "fieldname": "processing_status",
-   "fieldtype": "Select",
-   "label": "Processing Status",
-   "options": "Queued\nProcessed\nFailed\nUnknown Order",
-   "read_only": 1,
-   "in_list_view": 1,
-   "in_standard_filter": 1
-  },
-  {
-   "fieldname": "tamara_payment",
-   "fieldtype": "Link",
-   "label": "Tamara Payment",
-   "options": "Tamara Payment",
+   "fieldname": "started_at",
+   "fieldtype": "Datetime",
+   "label": "Started At",
    "read_only": 1
   },
   {
-   "fieldname": "payload",
-   "fieldtype": "Code",
-   "label": "Payload",
-   "options": "JSON",
+   "fieldname": "finished_at",
+   "fieldtype": "Datetime",
+   "label": "Finished At",
    "read_only": 1
+  },
+  {
+   "fieldname": "outcome",
+   "fieldtype": "Data",
+   "label": "Outcome",
+   "read_only": 1,
+   "in_list_view": 1
   },
   {
    "fieldname": "error",
@@ -69,7 +66,7 @@
  "modified": "2026-10-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tamara",
- "name": "Tamara Webhook Log",
+ "name": "Tamara Event Attempt",
  "owner": "Administrator",
  "permissions": [
   {

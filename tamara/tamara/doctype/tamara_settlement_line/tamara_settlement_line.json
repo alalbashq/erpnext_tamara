@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "creation": "2026-10-30 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "line_type",
+  "order_id",
+  "order_reference_id",
+  "capture_id",
+  "refund_id",
+  "gross_amount",
+  "fee",
+  "fee_vat",
+  "net_amount",
+  "transaction_date",
+  "tamara_payment",
+  "match_status",
+  "difference_reason",
+  "row_fingerprint",
+  "source_row"
+ ],
+ "fields": [
+  {
+   "fieldname": "line_type",
+   "fieldtype": "Select",
+   "label": "Type",
+   "options": "Sale\nRefund\nOther",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "order_id",
+   "fieldtype": "Data",
+   "label": "Tamara Order ID",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "order_reference_id",
+   "fieldtype": "Data",
+   "label": "Order Reference",
+   "read_only": 1
+  },
+  {
+   "fieldname": "capture_id",
+   "fieldtype": "Data",
+   "label": "Capture ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "refund_id",
+   "fieldtype": "Data",
+   "label": "Refund ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gross_amount",
+   "fieldtype": "Currency",
+   "label": "Gross",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fee",
+   "fieldtype": "Currency",
+   "label": "Fee",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "fee_vat",
+   "fieldtype": "Currency",
+   "label": "Fee VAT",
+   "read_only": 1
+  },
+  {
+   "fieldname": "net_amount",
+   "fieldtype": "Currency",
+   "label": "Net",
+   "read_only": 1
+  },
+  {
+   "fieldname": "transaction_date",
+   "fieldtype": "Data",
+   "label": "Date",
+   "read_only": 1
+  },
+  {
+   "fieldname": "tamara_payment",
+   "fieldtype": "Link",
+   "label": "Tamara Payment",
+   "options": "Tamara Payment",
+   "read_only": 1
+  },
+  {
+   "fieldname": "match_status",
+   "fieldtype": "Select",
+   "label": "Match",
+   "options": "Pending\nMatched\nNeeds Review\nAccepted",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "difference_reason",
+   "fieldtype": "Data",
+   "label": "Difference",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "row_fingerprint",
+   "fieldtype": "Data",
+   "label": "Row Fingerprint",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "source_row",
+   "fieldtype": "Int",
+   "label": "Source Row",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-30 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Tamara",
+ "name": "Tamara Settlement Line",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1
+}

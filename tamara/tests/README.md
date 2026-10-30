@@ -9,6 +9,10 @@
 The fake follows Tamara's official SDK, so it proves our flow, not Tamara's real behaviour. Run the
 sandbox checklist in the README before going live.
 
+- `test_completion.py` — split tender, posting recovery, refund approvals, events, settlement, online additions, ZATCA Phase 1.
+- `mock_settlement_report.csv` — **Mock Sample**. Invented, and its columns are not Tamara's. These can only be
+  confirmed from a real report: every column name, and how fees, VAT and refunds appear per row.
+
 ## Test site
 
 Never run the integration tests on a live site. Use a throw-away SQLite site in its own `sites`

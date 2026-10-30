@@ -52,6 +52,7 @@ def _rows(filters):
 			"request_state",
 			"verification_error",
 			"settlement_error",
+			"erp_posting_state",
 		],
 		order_by="creation desc",
 		limit=5000,
@@ -75,8 +76,10 @@ def _issue(row, refund_undetermined) -> str:
 		return _("Tamara's answer did not arrive")
 	if refund_undetermined:
 		return _("A refund is not verified")
-	if row.settlement_error:
-		return _("Accounting entry failed")
+	if row.settlement_error or row.erp_posting_state == "Failed":
+		return _("Paid / ERP Posting Pending: the accounting entry failed")
+	if row.erp_posting_state == "Pending":
+		return _("Paid / ERP Posting Pending: the invoice is not submitted")
 	if row.status in (APPROVED, AUTHORISED):
 		return _("Not captured, so Tamara will not settle it")
 	if flt(row.captured_amount) > 0 and not row.payment_entry and not row.settled_in_invoice:
