@@ -28,7 +28,8 @@ Reviewed 2026-10-30. Test levels are kept apart on purpose:
 | Telecom and travel risk details | Refused as Requires Merchant Data | Mock | PASS | Merchant data |
 | POS: logo, history, config | Built, typecheck, 156 existing tests pass | Typecheck + build | PASS | |
 | POS: the dialog | Real component in Chrome against a stub bridge: QR, SMS, unverified, paid, cancel, refusal, history, RTL | Browser | PASS | Styles of the POS screen not loaded |
-| POS: whole app | Electron starts to its login. A sale through the real screen was not run | Local | NOT RUN | A POS server and a shift |
+| POS: whole app | Real Electron and POS screen against the local site: full QR sale, and split SMS sale of 160 cash with 100 change and 40 Tamara. One invoice, right ledger, no second entry | Local | PASS | Tamara is the fake. Not run on Windows |
+| POS: web counter | The bundle builds with Tamara in it. Not run in a browser, and not built into `public/primepos` | Build | PARTIAL | Run `npm run pos:web` |
 | Windows installer | Not built: needs Windows or wine | | BLOCKED | Build machine |
 | Mobile: the sheet | Real component in Chrome against a stub: QR, paid, Arabic, no untranslated text | Browser | PASS | |
 | Mobile: whole app, APK | Not run: no Java on this server | | BLOCKED | Android build machine |
@@ -45,6 +46,9 @@ Reviewed 2026-10-30. Test levels are kept apart on purpose:
 
 - The SMS countdown was placed in the QR part of the POS dialog and mobile sheet, so it never showed.
 - Tamara Payment and Tamara Refund Request could be edited by hand by a System Manager. They are read-only now.
+
+- An invoice submitted with its Tamara row kept reading Paid / ERP Posting Pending until the next sync.
+- The till's device id relied on Electron's file system, which the web counter does not have.
 
 ## Known gaps
 

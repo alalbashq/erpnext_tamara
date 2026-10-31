@@ -57,7 +57,12 @@ def mark_settled_in_invoice(doc, method=None):
 		return
 	for tp in get_reference_payments(doc.doctype, doc.name):
 		if confirmed_amount(tp) > 0 and not tp.payment_entry:
-			frappe.db.set_value(PAYMENT_DOCTYPE, tp.name, "settled_in_invoice", 1, update_modified=False)
+			frappe.db.set_value(
+				PAYMENT_DOCTYPE,
+				tp.name,
+				{"settled_in_invoice": 1, "erp_posting_state": "Posted", "internal_status": "Paid"},
+				update_modified=False,
+			)
 
 
 def sync_tamara_after_submit(doc, method=None):

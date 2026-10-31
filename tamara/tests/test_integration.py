@@ -563,5 +563,8 @@ class TestInvoiceRows(TamaraTestCase):
 		doc.submit()
 		tp.reload()
 		self.assertTrue(tp.settled_in_invoice)
+		# Recorded by the submit itself: it must not read as pending until the next sync.
+		self.assertEqual(tp.erp_posting_state, "Posted")
+		self.assertEqual(tp.internal_status, "Paid")
 		tp = service.sync_payment(tp.name, source="test")
 		self.assertFalse(tp.payment_entry)
