@@ -1,0 +1,229 @@
+{
+ "creation": "2026-10-31 12:00:00.000000",
+ "docstatus": 0,
+ "idx": 0,
+ "modified": "2026-10-31 12:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "doctype": "Workspace",
+ "name": "Tamara",
+ "app": "tamara",
+ "label": "Tamara",
+ "title": "Tamara",
+ "module": "Tamara",
+ "icon": "wallet",
+ "public": 1,
+ "is_hidden": 0,
+ "for_user": "",
+ "parent_page": "",
+ "sequence_id": 41.0,
+ "type": "Workspace",
+ "hide_custom": 0,
+ "restrict_to_domain": "",
+ "content": "[{\"id\": \"h-now\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Needs attention</b></span>\", \"col\": 12}}, {\"id\": \"n0\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Tamara Awaiting Customer\", \"col\": 3}}, {\"id\": \"n1\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Tamara Posting Pending\", \"col\": 3}}, {\"id\": \"n2\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Tamara Refunds To Approve\", \"col\": 3}}, {\"id\": \"n3\", \"type\": \"number_card\", \"data\": {\"number_card_name\": \"Tamara Failed Events\", \"col\": 3}}, {\"id\": \"h-short\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Quick access</b></span>\", \"col\": 12}}, {\"id\": \"s0\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Tamara Payment\", \"col\": 3}}, {\"id\": \"s1\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Tamara Refund Request\", \"col\": 3}}, {\"id\": \"s2\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Tamara Event Monitor\", \"col\": 3}}, {\"id\": \"s3\", \"type\": \"shortcut\", \"data\": {\"shortcut_name\": \"Tamara Settings\", \"col\": 3}}, {\"id\": \"h-cards\", \"type\": \"header\", \"data\": {\"text\": \"<span class=\\\"h4\\\"><b>Everything</b></span>\", \"col\": 12}}, {\"id\": \"c0\", \"type\": \"card\", \"data\": {\"card_name\": \"Payments\", \"col\": 4}}, {\"id\": \"c1\", \"type\": \"card\", \"data\": {\"card_name\": \"Settlement\", \"col\": 4}}, {\"id\": \"c2\", \"type\": \"card\", \"data\": {\"card_name\": \"Monitoring\", \"col\": 4}}, {\"id\": \"c3\", \"type\": \"card\", \"data\": {\"card_name\": \"Setup\", \"col\": 4}}]",
+ "links": [
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Payments",
+   "link_count": 3,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Payment",
+   "link_count": 0,
+   "link_to": "Tamara Payment",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Refund Request",
+   "link_count": 0,
+   "link_to": "Tamara Refund Request",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Tamara Reconciliation",
+   "link_count": 0,
+   "link_to": "Tamara Reconciliation",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Settlement",
+   "link_count": 3,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Settlement Batch",
+   "link_count": 0,
+   "link_to": "Tamara Settlement Batch",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Settlement Format",
+   "link_count": 0,
+   "link_to": "Tamara Settlement Format",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Tamara Settlement Review",
+   "link_count": 0,
+   "link_to": "Tamara Settlement Review",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Monitoring",
+   "link_count": 3,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 1,
+   "label": "Tamara Event Monitor",
+   "link_count": 0,
+   "link_to": "Tamara Event Monitor",
+   "link_type": "Report",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Event",
+   "link_count": 0,
+   "link_to": "Tamara Event",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Event Attempt",
+   "link_count": 0,
+   "link_to": "Tamara Event Attempt",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  },
+  {
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Setup",
+   "link_count": 1,
+   "onboard": 0,
+   "type": "Card Break"
+  },
+  {
+   "dependencies": "",
+   "hidden": 0,
+   "is_query_report": 0,
+   "label": "Tamara Settings",
+   "link_count": 0,
+   "link_to": "Tamara Settings",
+   "link_type": "DocType",
+   "onboard": 0,
+   "type": "Link"
+  }
+ ],
+ "shortcuts": [
+  {
+   "label": "Tamara Payment",
+   "type": "DocType",
+   "link_to": "Tamara Payment",
+   "color": "Green"
+  },
+  {
+   "label": "Tamara Refund Request",
+   "type": "DocType",
+   "link_to": "Tamara Refund Request",
+   "color": "Orange"
+  },
+  {
+   "label": "Tamara Event Monitor",
+   "type": "Report",
+   "link_to": "Tamara Event Monitor",
+   "color": "Blue"
+  },
+  {
+   "label": "Tamara Settings",
+   "type": "DocType",
+   "link_to": "Tamara Settings",
+   "color": "Grey"
+  }
+ ],
+ "number_cards": [
+  {
+   "label": "Tamara Awaiting Customer",
+   "number_card_name": "Tamara Awaiting Customer"
+  },
+  {
+   "label": "Tamara Posting Pending",
+   "number_card_name": "Tamara Posting Pending"
+  },
+  {
+   "label": "Tamara Refunds To Approve",
+   "number_card_name": "Tamara Refunds To Approve"
+  },
+  {
+   "label": "Tamara Failed Events",
+   "number_card_name": "Tamara Failed Events"
+  }
+ ],
+ "charts": [],
+ "quick_lists": [],
+ "custom_blocks": [],
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Accounts Manager"
+  },
+  {
+   "role": "Tamara Manager"
+  },
+  {
+   "role": "Accounts User"
+  }
+ ]
+}
