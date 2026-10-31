@@ -2,7 +2,7 @@
  "creation": "2026-10-31 12:00:00.000000",
  "docstatus": 0,
  "idx": 1,
- "modified": "2026-10-31 12:00:00.000000",
+ "modified": "2026-10-31 13:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "doctype": "Desktop Icon",
@@ -29,5 +29,6 @@
   {
    "role": "Accounts User"
   }
- ]
+ ],
+ "logo_url": "/assets/tamara/images/tamara-logo.jpg"
 }

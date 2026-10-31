@@ -19,6 +19,7 @@ from frappe.utils.data import get_system_timezone
 
 SETTINGS_DOCTYPE = "Tamara Settings"
 PAYMENT_DOCTYPE = "Tamara Payment"
+DEFAULT_LOGO = "/assets/tamara/images/tamara-logo.jpg"
 
 API_BASE_URLS = {"Sandbox": "https://api-sandbox.tamara.co", "Production": "https://api.tamara.co"}
 SUPPORTED_REFERENCE_DOCTYPES = ("Sales Invoice", "Sales Order", "POS Invoice")
@@ -99,6 +100,11 @@ MESSAGES = {
 
 def get_settings():
 	return frappe.get_cached_doc(SETTINGS_DOCTYPE)
+
+
+def get_logo(settings=None) -> str:
+	"""The file set in Tamara Settings, or the one shipped with the app."""
+	return (settings or get_settings()).get("logo") or DEFAULT_LOGO
 
 
 @contextmanager
@@ -325,7 +331,7 @@ def boot_session(bootinfo):
 			"enable_qr": settings.get("enable_qr"),
 			"enable_sms": settings.get("enable_sms"),
 			"poll_seconds": get_int_setting("poll_interval_seconds", 5, settings),
-			"logo": settings.get("logo"),
+			"logo": get_logo(settings),
 		}
 	except Exception:
 		# Never break desk boot because of Tamara configuration.

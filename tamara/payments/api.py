@@ -19,6 +19,7 @@ from .utils import (
 	WEBHOOK_EVENTS,
 	all_accounts,
 	get_int_setting,
+	get_logo,
 	get_secret,
 	get_settings,
 	get_webhook_url,
@@ -89,7 +90,7 @@ def get_pos_config():
 				"enable_qr": bool(settings.get("enable_qr")),
 				"enable_sms": bool(settings.get("enable_sms")),
 				"poll_seconds": get_int_setting("poll_interval_seconds", POLL_SECONDS, settings),
-				"logo": settings.get("logo"),
+				"logo": get_logo(settings),
 				"test_mode": is_sandbox(settings),
 				"realtime_event": service.REALTIME_EVENT,
 			}

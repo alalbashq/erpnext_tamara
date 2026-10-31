@@ -18,6 +18,7 @@ from .utils import (
 	PAYMENT_METHOD_NAME,
 	SUPPORTED_CURRENCIES,
 	get_int_setting,
+	get_logo,
 	get_settings,
 	is_sandbox,
 	tamara_lang,
@@ -43,6 +44,7 @@ def get_config(lang: str | None = None):
 		config.update(
 			{
 				"public_key": settings.get("public_key"),
+				"logo": get_logo(settings),
 				"currencies": SUPPORTED_CURRENCIES,
 				"test_mode": is_sandbox(settings),
 			}

@@ -99,7 +99,7 @@
    "fieldname": "logo",
    "fieldtype": "Attach Image",
    "label": "Tamara Logo",
-   "description": "Tamara's official logo file. Nothing is shown when empty."
+   "description": "Leave empty to use the logo shipped with the app."
   },
   {
    "fieldname": "mode_of_payment",
@@ -413,7 +413,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-30 12:00:00.000000",
+ "modified": "2026-10-31 13:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tamara",
  "name": "Tamara Settings",

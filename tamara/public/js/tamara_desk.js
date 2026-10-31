@@ -84,7 +84,7 @@ mysys_tamara.PaymentDialog = class PaymentDialog {
 			? `<span class="tamara-test">${__("Test mode")}</span>`
 			: "";
 		const logo = mysys_tamara.config().logo;
-		return `${logo ? `<img src="${frappe.utils.escape_html(logo)}" alt="${__("Tamara")}" style="height:28px">` : `<b>${__("Tamara")}</b>`}${test}`;
+		return `${logo ? `<img src="${frappe.utils.escape_html(logo)}" alt="${__("Tamara")}" style="height:40px;border-radius:9px">` : `<b>${__("Tamara")}</b>`}${test}`;
 	}
 
 	amount_html() {
