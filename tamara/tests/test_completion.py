@@ -123,6 +123,103 @@ class TestSplitTender(TamaraTestCase):
 		self.assertRaises(frappe.ValidationError, refunds.request_refund, result["name"], 1, None, None)
 
 
+class TestPosReturn(TamaraTestCase):
+	def paid_till_sale(self, rate=100):
+		"""A till sale: the Tamara money in the invoice's own payment row."""
+		_commit_settings(enable_split_tender=1)
+		doc = self.invoice(submit=False, rate=rate)
+		result = self.pay(doc, amount=40)
+		service.sync_payment(result["name"], source="test")
+		doc.reload()
+		doc.is_pos = 1
+		cash = frappe.db.get_value("Account", {"company": self.company, "account_type": "Cash", "is_group": 0})
+		if not frappe.db.exists("Mode of Payment", "Tamara Test Cash"):
+			frappe.get_doc({"doctype": "Mode of Payment", "mode_of_payment": "Tamara Test Cash", "type": "Cash", "accounts": [{"company": self.company, "default_account": cash}]}).insert()
+		doc.append("payments", {"mode_of_payment": MODE, "amount": 40, "account": self.clearing})
+		doc.append("payments", {"mode_of_payment": "Tamara Test Cash", "amount": rate - 40, "account": cash})
+		doc.save()
+		doc.submit()
+		return doc, result["name"], cash
+
+	def till_return(self, doc, cash, tamara, in_cash, qty=None):
+		from erpnext.accounts.doctype.sales_invoice.mapper import make_sales_return
+
+		note = make_sales_return(doc.name)
+		if qty:
+			note.items[0].qty = qty
+		note.is_pos = 1
+		note.set("payments", [])
+		if tamara:
+			note.append("payments", {"mode_of_payment": MODE, "amount": -tamara, "account": self.clearing})
+		if in_cash:
+			note.append("payments", {"mode_of_payment": "Tamara Test Cash", "amount": -in_cash, "account": cash})
+		note.insert()
+		return note
+
+	def test_plan_tells_the_till_what_tamara_took(self):
+		doc, _name, _cash = self.paid_till_sale()
+		self.assertEqual(api.get_return_plan(doc.name)["refundable"], 40)
+
+	def test_cash_cannot_replace_tamaras_part(self):
+		doc, _name, cash = self.paid_till_sale()
+		note = self.till_return(doc, cash, 0, 100)
+		self.assertRaises(frappe.ValidationError, note.submit)
+
+	def test_full_return_refunds_tamaras_part_once(self):
+		doc, name, cash = self.paid_till_sale()
+		note = self.till_return(doc, cash, 40, 60)
+		note.submit()
+		first = api.refund_pos_return(note.name)
+		self.assertEqual(first["state"], "Succeeded")
+		self.assertEqual(flt(frappe.db.get_value("Tamara Payment", name, "refunded_amount")), 40)
+		again = api.refund_pos_return(note.name)
+		self.assertEqual(again["state"], "Succeeded")
+		self.assertEqual(sum(1 for c in self.fake.calls if "simplified-refund" in c[1]), 1)
+		self.assertEqual(api.get_return_plan(doc.name)["refundable"], 0)
+		self.assertEqual(flt(frappe.db.get_value("Sales Invoice", note.name, "outstanding_amount")), 0)
+
+	def test_cashier_without_a_manager_role_can_refund_their_return(self):
+		doc, name, cash = self.paid_till_sale()
+		note = self.till_return(doc, cash, 40, 60)
+		note.submit()
+		email = "tamara.till@example.com"
+		if not frappe.db.exists("User", email):
+			user = frappe.get_doc({"doctype": "User", "email": email, "first_name": "Till", "send_welcome_email": 0})
+			user.flags.no_welcome_mail = True
+			user.insert(ignore_permissions=True)
+			user.add_roles("Sales User", "Accounts User")
+		frappe.db.commit()
+		frappe.set_user(email)
+		try:
+			self.assertEqual(api.refund_pos_return(note.name)["state"], "Succeeded")
+			self.assertEqual(frappe.session.user, email)
+		finally:
+			frappe.set_user("Administrator")
+
+	def test_partial_return_goes_to_tamara_first(self):
+		doc, name, cash = self.paid_till_sale(rate=100)
+		doc2 = doc
+		note = self.till_return(doc2, cash, 40, 0)
+		note.items[0].qty = -0.4
+		note.save()
+		note.submit()
+		self.assertEqual(flt(note.grand_total), -40)
+		api.refund_pos_return(note.name)
+		self.assertEqual(flt(frappe.db.get_value("Tamara Payment", name, "refunded_amount")), 40)
+
+	def test_with_approval_on_it_waits(self):
+		doc, name, cash = self.paid_till_sale()
+		_commit_settings(require_refund_approval=1)
+		note = self.till_return(doc, cash, 40, 60)
+		note.submit()
+		self.assertEqual(api.refund_pos_return(note.name)["state"], "Pending Approval")
+		self.assertFalse(any("simplified-refund" in c[1] for c in self.fake.calls))
+
+	def test_non_return_or_no_row_sends_nothing(self):
+		doc, _name, _cash = self.paid_till_sale()
+		self.assertRaises(frappe.ValidationError, api.refund_pos_return, doc.name)
+
+
 class TestPostingRecovery(TamaraTestCase):
 	def test_paid_but_posting_failed_then_retried_once(self):
 		doc = self.invoice()

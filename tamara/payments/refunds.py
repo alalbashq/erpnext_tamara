@@ -9,7 +9,7 @@ from frappe import _
 from frappe.utils import flt, now_datetime
 
 from . import service
-from .utils import dec, get_settings
+from .utils import as_administrator, dec, get_settings
 
 REQUEST_DOCTYPE = "Tamara Refund Request"
 DEFAULT_ROLES = ("System Manager", "Accounts Manager", "Tamara Manager")
@@ -55,6 +55,72 @@ def _open_amount(tamara_payment, excluding=None) -> float:
 		pluck="amount",
 	)
 	return flt(sum(flt(a) for a in rows), 2)
+
+
+def refundable_on_invoice(invoice: str) -> float:
+	"""What Tamara took for this invoice and has not given back, less refunds already asked for."""
+	rows = frappe.get_all(
+		"Tamara Payment",
+		filters={"reference_doctype": "Sales Invoice", "reference_name": invoice, "captured_amount": [">", 0]},
+		fields=["name", "captured_amount", "refunded_amount", "verification_error"],
+	)
+	total = dec(0)
+	for row in rows:
+		if not row.verification_error:
+			total += max(dec(row.captured_amount) - dec(row.refunded_amount) - dec(_open_amount(row.name)), dec(0))
+	return float(total)
+
+
+def refund_pos_return(credit_note: str) -> dict:
+	"""After the counter posts a return. The amount is the credit note's Tamara row, from the server, and
+	one credit note is refunded once however often this is called. The cashier's right to take the
+	return was checked by the POS. Approval, when switched on, still applies."""
+	note = frappe.get_doc("Sales Invoice", credit_note)
+	note.check_permission("read")
+	if not note.is_return or note.docstatus != 1 or not note.return_against:
+		frappe.throw(_("{0} is not a submitted return against an invoice.").format(credit_note))
+	mode_of_payment = get_settings().get("mode_of_payment")
+	amount = abs(dec(sum(flt(r.amount) for r in note.get("payments") or [] if r.mode_of_payment == mode_of_payment)))
+	if amount <= 0:
+		return {"state": "Not Needed", "amount": 0}
+	existing = frappe.db.get_value(REQUEST_DOCTYPE, {"credit_note": credit_note, "state": ["!=", "Rejected"]}, "name")
+	if existing:
+		return _summary(frappe.get_doc(REQUEST_DOCTYPE, existing))
+	with as_administrator():
+		tp = service.find_payment_for_credit_note(credit_note)
+		result = _create_and_send(frappe.db.get_value("Tamara Payment", tp, "name"), amount, _("POS return"), credit_note, requested_by=note.owner)
+	return result
+
+
+def _create_and_send(tamara_payment, amount, reason, credit_note, requested_by=None) -> dict:
+	settings = get_settings()
+	tp = service.get_tamara_payment(tamara_payment)
+	available = dec(tp.captured_amount) - dec(tp.refunded_amount) - dec(_open_amount(tp.name))
+	wanted = dec(amount)
+	if wanted <= 0 or wanted > available:
+		frappe.throw(_("Refund amount must be between 0 and {0}.").format(max(available, dec(0))))
+	rule = _rule_for(tp.company, tp.pos_profile, settings)
+	required = _required_role(rule, wanted) if settings.get("require_refund_approval") else None
+	request = frappe.get_doc(
+		{
+			"doctype": REQUEST_DOCTYPE,
+			"tamara_payment": tp.name,
+			"company": tp.company,
+			"pos_profile": tp.pos_profile,
+			"amount": float(wanted),
+			"credit_note": credit_note,
+			"reason": reason,
+			"state": "Requested" if required is None else "Pending Approval",
+			"requested_by": requested_by or frappe.session.user,
+			"required_role": required,
+			"merchant_refund_id": f"{tp.name}-{frappe.generate_hash(length=10)}",
+		}
+	).insert(ignore_permissions=True)
+	if required is None:
+		_send(request)
+		return _summary(frappe.get_doc(REQUEST_DOCTYPE, request.name))
+	frappe.db.commit()
+	return _summary(request)
 
 
 def request_refund(tamara_payment=None, amount=None, reason=None, credit_note=None) -> dict:

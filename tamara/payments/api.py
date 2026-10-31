@@ -176,6 +176,22 @@ def refund_payment(
 	return refunds.request_refund(tamara_payment, amount, reason, credit_note)
 
 
+@frappe.whitelist()
+def get_return_plan(invoice: str):
+	"""For a counter starting a return: how much of it must go back through Tamara."""
+	frappe.get_doc("Sales Invoice", invoice).check_permission("read")
+	from . import refunds
+
+	return {"mode_of_payment": get_settings().get("mode_of_payment"), "refundable": refunds.refundable_on_invoice(invoice)}
+
+
+@frappe.whitelist(methods=["POST"])
+def refund_pos_return(credit_note: str):
+	from . import refunds
+
+	return refunds.refund_pos_return(credit_note)
+
+
 @frappe.whitelist(methods=["POST"])
 def approve_refund(request: str, note: str | None = None):
 	from . import refunds

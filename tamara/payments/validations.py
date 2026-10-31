@@ -16,7 +16,10 @@ def validate_tamara_payment_rows(doc, method=None):
 	"""before_submit (Sales Invoice / POS Invoice)."""
 	settings = get_settings()
 	mode_of_payment = settings.get("mode_of_payment")
-	if not settings.get("enabled") or not mode_of_payment or doc.get("is_return"):
+	if not settings.get("enabled") or not mode_of_payment:
+		return
+	if doc.get("is_return"):
+		_check_return_goes_back_through_tamara(doc, mode_of_payment)
 		return
 	claimed = flt(sum(flt(row.amount) for row in _tamara_rows(doc, mode_of_payment)), 2)
 	if claimed <= 0:
@@ -36,6 +39,24 @@ def validate_tamara_payment_rows(doc, method=None):
 			title=_("Tamara payment not confirmed"),
 		)
 	_check_tenders_cover_the_invoice(doc)
+
+
+def _check_return_goes_back_through_tamara(doc, mode_of_payment):
+	"""A till's return settles in its own payment rows. What Tamara took goes back through Tamara and
+	never as cash. Credit notes without payment rows are refunded from the desk instead."""
+	if not doc.get("return_against") or not doc.get("payments"):
+		return
+	from .refunds import refundable_on_invoice
+
+	refundable = dec(refundable_on_invoice(doc.return_against))
+	total = abs(dec(doc.get("rounded_total") if not cint(doc.get("disable_rounded_total")) and doc.get("rounded_total") else doc.grand_total))
+	row = abs(dec(sum(flt(r.amount) for r in _tamara_rows(doc, mode_of_payment))))
+	expected = min(total, refundable)
+	if row != expected:
+		frappe.throw(
+			_("{0} of this return must go back through Tamara, which took that amount. The return has {1}.").format(expected, row),
+			title=_("Return through Tamara"),
+		)
 
 
 def _check_tenders_cover_the_invoice(doc):
