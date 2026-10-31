@@ -173,6 +173,7 @@ class TestRefundApprovals(TamaraTestCase):
 				user.add_roles(*roles)
 		frappe.db.commit()
 		_commit_settings(
+			require_refund_approval=1,
 			refund_rules=[
 				{
 					"company": self.company,
@@ -261,6 +262,19 @@ class TestRefundApprovals(TamaraTestCase):
 		frappe.set_user("Administrator")
 		self.assertEqual(refunds.approve(name, "checked")["refunded_amount"], 40)
 		self.assertEqual(frappe.db.get_value("Tamara Refund Request", name, "decided_by"), "Administrator")
+
+	def test_with_the_setting_off_a_large_refund_goes_at_once(self):
+		_commit_settings(require_refund_approval=0)
+		tp = self.captured()
+		summary = self.request("tamara.cashier@example.com", tp, 80)
+		self.assertEqual(summary["refunded_amount"], 80)
+		self.assertEqual(frappe.db.get_value("Tamara Refund Request", {"tamara_payment": tp.name}, "state"), "Succeeded")
+
+	def test_with_the_setting_off_the_role_is_still_checked(self):
+		_commit_settings(require_refund_approval=0)
+		tp = self.captured()
+		frappe.set_user("Guest")
+		self.assertRaises(frappe.PermissionError, refunds.request_refund, tp.name, 5)
 
 	def test_reject(self):
 		tp = self.captured()

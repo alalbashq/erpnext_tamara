@@ -45,6 +45,7 @@
   "http_timeout",
   "max_attempts",
   "section_refunds",
+  "require_refund_approval",
   "require_credit_note",
   "refund_rules",
   "section_online",
@@ -303,6 +304,13 @@
    "label": "Refund Approvals"
   },
   {
+   "fieldname": "require_refund_approval",
+   "fieldtype": "Check",
+   "label": "Refunds Need Manager Approval",
+   "default": "0",
+   "description": "Off: a refund goes to Tamara as soon as an allowed user asks for it. On: the Refund Rules below decide who approves."
+  },
+  {
    "fieldname": "require_credit_note",
    "fieldtype": "Check",
    "label": "Refunds Need a Credit Note",
@@ -413,7 +421,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-31 13:00:00.000000",
+ "modified": "2026-10-31 22:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tamara",
  "name": "Tamara Settings",

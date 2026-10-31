@@ -87,7 +87,7 @@ def request_refund(tamara_payment=None, amount=None, reason=None, credit_note=No
 	if wanted <= 0 or wanted > available:
 		frappe.throw(_("Refund amount must be between 0 and {0}.").format(max(available, dec(0))))
 
-	required = _required_role(rule, wanted)
+	required = _required_role(rule, wanted) if settings.get("require_refund_approval") else None
 	request = frappe.get_doc(
 		{
 			"doctype": REQUEST_DOCTYPE,

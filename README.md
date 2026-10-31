@@ -28,6 +28,9 @@ bench restart
 4. Press **Register webhook** (needs HTTPS), then **Test connection**.
 5. Leave Allow Split Payments off until Tamara confirms partial amounts.
 
+**Refund approval.** Refunds Need Manager Approval is off by default: a refund goes out as soon as an allowed
+user asks for it. Turn it on to use the rules below.
+
 **Refund Rules.** One row per company, or per POS Profile. Up to Send Without Approval it goes at once, up to
 Approver Limit the approver role decides, above it the escalation role. Nobody decides their own request.
 Without a rule, managers may request and another manager approves.

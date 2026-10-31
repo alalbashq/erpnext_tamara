@@ -100,6 +100,7 @@ class TamaraTestCase(FrappeTestCase):
 				"max_order_amount": 0,
 				"enable_split_tender": 0,
 				"require_credit_note": 0,
+				"require_refund_approval": 0,
 				"go_live_approved": 0,
 				"max_attempts": 5,
 				"risk_category": "General",
