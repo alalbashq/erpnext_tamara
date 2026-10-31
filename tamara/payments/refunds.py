@@ -119,7 +119,9 @@ def approve(name, note=None) -> dict:
 
 def reject(name, note=None) -> dict:
 	request = _locked(name)
-	_check_decider(request)
+	# Withdrawing your own request sends no money, so it needs no second person.
+	if request.state != "Pending Approval" or request.requested_by != frappe.session.user:
+		_check_decider(request)
 	request.state = "Rejected"
 	_decide(request, note)
 	request.save(ignore_permissions=True)

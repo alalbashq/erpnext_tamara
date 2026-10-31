@@ -247,6 +247,14 @@ class TestRefundApprovals(TamaraTestCase):
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.db.get_value("Tamara Refund Request", name, "state"), "Pending Approval")
 
+	def test_requester_may_withdraw_but_not_approve(self):
+		tp = self.captured()
+		name = self.request("tamara.manager@example.com", tp, 40)["request"]
+		frappe.set_user("tamara.manager@example.com")
+		self.assertRaises(frappe.PermissionError, refunds.approve, name)
+		self.assertEqual(refunds.reject(name, "my mistake")["state"], "Rejected")
+		self.assertFalse(any("simplified-refund" in c[1] for c in self.fake.calls))
+
 	def test_reject(self):
 		tp = self.captured()
 		name = self.request("tamara.cashier@example.com", tp, 40)["request"]
