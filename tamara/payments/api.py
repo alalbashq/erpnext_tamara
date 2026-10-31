@@ -87,7 +87,8 @@ def get_pos_config():
 				"mode_of_payment": settings.get("mode_of_payment"),
 				"label": PAYMENT_METHOD_NAME,
 				"currencies": SUPPORTED_CURRENCIES,
-				"enable_qr": bool(settings.get("enable_qr")),
+				# QR cannot start without the platform value Tamara gives the account.
+				"enable_qr": bool(settings.get("enable_qr") and settings.get("qr_platform")),
 				"enable_sms": bool(settings.get("enable_sms")),
 				"poll_seconds": get_int_setting("poll_interval_seconds", POLL_SECONDS, settings),
 				"logo": get_logo(settings),

@@ -331,7 +331,7 @@ def boot_session(bootinfo):
 			"test_mode": is_sandbox(settings),
 			"mode_of_payment": settings.get("mode_of_payment"),
 			"currencies": SUPPORTED_CURRENCIES,
-			"enable_qr": settings.get("enable_qr"),
+			"enable_qr": bool(settings.get("enable_qr") and settings.get("qr_platform")),
 			"enable_sms": settings.get("enable_sms"),
 			"poll_seconds": get_int_setting("poll_interval_seconds", 5, settings),
 			"logo": get_logo(settings),
