@@ -237,9 +237,12 @@ def test_connection():
 	settings = frappe.get_doc(SETTINGS_DOCTYPE)
 	problems = []
 	for account in all_accounts(settings):
-		if not get_secret(account, "api_token"):
-			continue
 		label = account.get("company") or _("Default account")
+		if not get_secret(account, "api_token"):
+			# A company's row replaces the default account, so without a token its payments cannot start.
+			if account.get("company"):
+				problems.append(_("{0}: this company's row has no API Token, so its payments cannot start.").format(label))
+			continue
 		try:
 			TamaraClient(account).get_payment_types(COUNTRY_BY_CURRENCY["SAR"], "SAR")
 		except TamaraAPIError as e:
