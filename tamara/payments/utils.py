@@ -171,6 +171,9 @@ def all_accounts(settings=None) -> list:
 def get_api_token(account=None) -> str:
 	token = get_secret(account or get_settings(), "api_token")
 	if not token:
+		company = (account or {}).get("company") if account else None
+		if company:
+			frappe.throw(_("Company {0} has its own row in Tamara Settings with no API Token. Add it, or remove the row.").format(company))
 		frappe.throw(_("Please set the API Token in Tamara Settings."))
 	return token
 
