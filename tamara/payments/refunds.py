@@ -136,7 +136,8 @@ def _locked(name):
 def _check_decider(request):
 	if request.state != "Pending Approval":
 		frappe.throw(_("This request is {0}.").format(request.state))
-	if request.requested_by == frappe.session.user:
+	# Administrator may decide its own requests. Everyone else needs a second person.
+	if request.requested_by == frappe.session.user and frappe.session.user != "Administrator":
 		raise frappe.PermissionError(_("You cannot decide your own refund request."))
 	if not _in_company_scope(request.company) or not _may_decide(request):
 		raise frappe.PermissionError(_("Your role cannot decide this refund."))

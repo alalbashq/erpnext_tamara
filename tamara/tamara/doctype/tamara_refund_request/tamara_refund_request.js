@@ -15,7 +15,7 @@ frappe.ui.form.on("Tamara Refund Request", {
 				label
 			);
 		// The server checks the role and the company on every decision.
-		if (frm.doc.requested_by === frappe.session.user) {
+		if (frm.doc.requested_by === frappe.session.user && frappe.session.user !== "Administrator") {
 			frm.add_custom_button(__("Withdraw Request"), () => decide("reject_refund", __("Withdraw Request")));
 			return;
 		}

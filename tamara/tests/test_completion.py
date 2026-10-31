@@ -255,6 +255,13 @@ class TestRefundApprovals(TamaraTestCase):
 		self.assertEqual(refunds.reject(name, "my mistake")["state"], "Rejected")
 		self.assertFalse(any("simplified-refund" in c[1] for c in self.fake.calls))
 
+	def test_administrator_may_approve_its_own_request(self):
+		tp = self.captured()
+		name = self.request("Administrator", tp, 40)["request"]
+		frappe.set_user("Administrator")
+		self.assertEqual(refunds.approve(name, "checked")["refunded_amount"], 40)
+		self.assertEqual(frappe.db.get_value("Tamara Refund Request", name, "decided_by"), "Administrator")
+
 	def test_reject(self):
 		tp = self.captured()
 		name = self.request("tamara.cashier@example.com", tp, 40)["request"]
