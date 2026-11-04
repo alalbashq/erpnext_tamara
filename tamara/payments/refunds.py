@@ -72,15 +72,21 @@ def refundable_on_invoice(invoice: str) -> float:
 
 
 def refund_pos_return(credit_note: str) -> dict:
-	"""After the counter posts a return. The amount is the credit note's Tamara row, from the server, and
-	one credit note is refunded once however often this is called. The cashier's right to take the
-	return was checked by the POS. Approval, when switched on, still applies."""
+	"""After the counter or a field rep posts a return. The amount is the credit note's Tamara row, from the
+	server (or, without payment rows, what Tamara took up to the note's total), and one credit note is
+	refunded once however often this is called. The right to take the return was checked by the app that
+	took it. Approval, when switched on, still applies."""
 	note = frappe.get_doc("Sales Invoice", credit_note)
 	note.check_permission("read")
 	if not note.is_return or note.docstatus != 1 or not note.return_against:
 		frappe.throw(_("{0} is not a submitted return against an invoice.").format(credit_note))
-	mode_of_payment = get_settings().get("mode_of_payment")
-	amount = abs(dec(sum(flt(r.amount) for r in note.get("payments") or [] if r.mode_of_payment == mode_of_payment)))
+	if note.get("payments"):
+		mode_of_payment = get_settings().get("mode_of_payment")
+		amount = abs(dec(sum(flt(r.amount) for r in note.payments if r.mode_of_payment == mode_of_payment)))
+	else:
+		# A credit note without payment rows (a field rep's return): Tamara's part goes back first.
+		total = abs(dec(flt(note.rounded_total) or flt(note.grand_total)))
+		amount = min(total, dec(refundable_on_invoice(note.return_against)))
 	if amount <= 0:
 		return {"state": "Not Needed", "amount": 0}
 	existing = frappe.db.get_value(REQUEST_DOCTYPE, {"credit_note": credit_note, "state": ["!=", "Rejected"]}, "name")

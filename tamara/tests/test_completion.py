@@ -215,6 +215,24 @@ class TestPosReturn(TamaraTestCase):
 		self.assertEqual(api.refund_pos_return(note.name)["state"], "Pending Approval")
 		self.assertFalse(any("simplified-refund" in c[1] for c in self.fake.calls))
 
+	def test_return_without_payment_rows_refunds_up_to_tamaras_part(self):
+		"""A field rep's return is a plain credit note: Tamara's part goes back, posted as a refund entry."""
+		from erpnext.accounts.doctype.sales_invoice.mapper import make_sales_return
+
+		doc = self.invoice()
+		name = self.pay(doc)["name"]
+		service.sync_payment(name, source="test")
+		note = make_sales_return(doc.name)
+		note.items[0].qty = -0.25
+		note.insert()
+		note.submit()
+		first = api.refund_pos_return(note.name)
+		self.assertEqual(first["state"], "Succeeded")
+		self.assertEqual(flt(first["amount"]), abs(flt(note.rounded_total) or flt(note.grand_total)))
+		api.refund_pos_return(note.name)
+		self.assertEqual(sum(1 for c in self.fake.calls if "simplified-refund" in c[1]), 1)
+		self.assertEqual(flt(frappe.db.get_value("Sales Invoice", note.name, "outstanding_amount")), 0)
+
 	def test_non_return_or_no_row_sends_nothing(self):
 		doc, _name, _cash = self.paid_till_sale()
 		self.assertRaises(frappe.ValidationError, api.refund_pos_return, doc.name)
