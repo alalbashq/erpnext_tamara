@@ -22,14 +22,16 @@ class TamaraTestCase(FrappeTestCase):
 		cls.abbr = frappe.db.get_value("Company", cls.company, "abbr")
 		cls.clearing = cls._account("Tamara Clearing")
 		if not frappe.db.exists("Mode of Payment", MODE):
-			frappe.get_doc(
+			mop = frappe.get_doc(
 				{
 					"doctype": "Mode of Payment",
 					"mode_of_payment": MODE,
 					"type": "Bank",
 					"accounts": [{"company": cls.company, "default_account": cls.clearing}],
 				}
-			).insert()
+			)
+			mop.flags.ignore_mandatory = True  # other apps may add required fields (ksa_compliance)
+			mop.insert()
 		if not frappe.db.exists("Customer", "Tamara Buyer"):
 			frappe.get_doc(
 				{
@@ -543,6 +545,94 @@ class TestAccounts(TamaraTestCase):
 		self.assertEqual(first["webhook_id"], again["webhook_id"])
 		self.assertEqual(len(self.fake.webhooks), 1)
 		frappe.db.set_single_value("Tamara Settings", "webhook_id", None)
+
+
+	def test_register_webhook_for_every_company_account(self):
+		settings = frappe.get_doc("Tamara Settings")
+		settings.append(
+			"merchant_accounts",
+			{
+				"company": self.company,
+				"environment": "Sandbox",
+				"api_token": "company-token",
+				"notification_token": "the-companys-own-notification-token-long-enough",
+			},
+		)
+		settings.save()
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		try:
+			with patch("tamara.payments.api.get_webhook_url", return_value="https://shop.example/hook"):
+				results = api.register_webhook()
+				self.assertEqual(len(results), 2, results)
+				status = api.test_connection()["status"]
+			self.assertNotIn("webhook is not registered", status)
+			row = frappe.get_doc("Tamara Settings").merchant_accounts[0]
+			self.assertTrue(row.webhook_id)
+		finally:
+			settings = frappe.get_doc("Tamara Settings")
+			settings.set("merchant_accounts", [])
+			settings.webhook_id = None
+			settings.save()
+			frappe.db.commit()
+			frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+
+
+	def test_company_on_the_default_merchant_shares_its_webhook(self):
+		settings = frappe.get_doc("Tamara Settings")
+		settings.append(
+			"merchant_accounts",
+			{"company": self.company, "environment": "Sandbox", "api_token": "test-token"},
+		)
+		settings.save()
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		try:
+			with patch("tamara.payments.api.get_webhook_url", return_value="https://shop.example/hook"):
+				results = api.register_webhook()
+			self.assertEqual(len(self.fake.webhooks), 1)
+			self.assertEqual(results[0]["webhook_id"], results[1]["webhook_id"])
+			self.assertEqual(frappe.get_doc("Tamara Settings").merchant_accounts[0].webhook_id, results[0]["webhook_id"])
+		finally:
+			settings = frappe.get_doc("Tamara Settings")
+			settings.set("merchant_accounts", [])
+			settings.webhook_id = None
+			settings.save()
+			frappe.db.commit()
+			frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+
+	def test_a_refused_account_does_not_undo_the_others(self):
+		settings = frappe.get_doc("Tamara Settings")
+		settings.append(
+			"merchant_accounts",
+			{"company": self.company, "environment": "Sandbox", "api_token": "company-token"},
+		)
+		settings.save()
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		original = self.fake.request
+
+		def refuse_company(method, url, **kwargs):
+			if url.endswith("/webhooks") and kwargs["headers"]["Authorization"] == "Bearer company-token":
+				from tamara.tests.fake_tamara import FakeResponse
+
+				return FakeResponse(422, {"message": "Webhook URL already exists"})
+			return original(method, url, **kwargs)
+
+		try:
+			with (
+				patch("tamara.payments.api.get_webhook_url", return_value="https://shop.example/hook"),
+				patch("tamara.payments.client.requests.request", refuse_company),
+			):
+				with self.assertRaises(frappe.ValidationError) as caught:
+					api.register_webhook()
+			self.assertIn(self.company, str(caught.exception))
+			frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+			self.assertTrue(frappe.db.get_single_value("Tamara Settings", "webhook_id"))
+		finally:
+			settings = frappe.get_doc("Tamara Settings")
+			settings.set("merchant_accounts", [])
+			settings.webhook_id = None
+			settings.save()
+			frappe.db.commit()
+			frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
 
 
 class TestInvoiceRows(TamaraTestCase):

@@ -287,17 +287,37 @@ def register_webhook():
 	url = get_webhook_url()
 	if not url.startswith("https://"):
 		frappe.throw(_("Tamara requires an HTTPS webhook URL. Current URL: {0}").format(url))
-	results = []
+	results, failed, by_token = [], [], {}
 	for account in all_accounts(settings):
-		if not get_secret(account, "api_token"):
+		token = get_secret(account, "api_token")
+		if not token:
 			continue
-		client = TamaraClient(account)
-		webhook_id = account.get("webhook_id")
-		if webhook_id:
-			client.update_webhook(webhook_id, url, WEBHOOK_EVENTS)
-		else:
-			webhook_id = client.register_webhook(url, WEBHOOK_EVENTS).get("webhook_id")
-			frappe.db.set_value(account.doctype, account.name, "webhook_id", webhook_id)
+		label = account.get("company") or _("Default account")
+		# Two rows with the same token are one Tamara merchant, and Tamara keeps one webhook per
+		# merchant: the second row shares the first one's webhook instead of registering it again.
+		key = (account.get("environment"), token)
+		webhook_id = by_token.get(key)
+		if not webhook_id:
+			webhook_id = account.get("webhook_id")
+			try:
+				client = TamaraClient(account)
+				if webhook_id:
+					client.update_webhook(webhook_id, url, WEBHOOK_EVENTS)
+				else:
+					webhook_id = client.register_webhook(url, WEBHOOK_EVENTS).get("webhook_id")
+			except (TamaraAPIError, frappe.ValidationError) as e:
+				failed.append(_("{0}: {1}").format(label, e))
+				continue
+			by_token[key] = webhook_id
+		if webhook_id and webhook_id != account.get("webhook_id"):
+			if account.doctype == SETTINGS_DOCTYPE:
+				frappe.db.set_single_value(SETTINGS_DOCTYPE, "webhook_id", webhook_id)
+			else:
+				frappe.db.set_value(account.doctype, account.name, "webhook_id", webhook_id)
 		results.append({"company": account.get("company"), "webhook_id": webhook_id, "url": url})
 	frappe.clear_document_cache(SETTINGS_DOCTYPE, SETTINGS_DOCTYPE)
+	if failed:
+		# The accounts that did register stay registered; the rest are named.
+		frappe.db.commit()
+		frappe.throw("<br>".join([_("The webhook could not be registered for:"), *failed]), title=_("Tamara webhook"))
 	return results
