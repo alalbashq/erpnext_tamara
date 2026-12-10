@@ -22,6 +22,21 @@ def _commit_settings(**values):
 	frappe.clear_messages()
 
 
+def _cash_mode(company, cash):
+	if frappe.db.exists("Mode of Payment", "Tamara Test Cash"):
+		return
+	mop = frappe.get_doc(
+		{
+			"doctype": "Mode of Payment",
+			"mode_of_payment": "Tamara Test Cash",
+			"type": "Cash",
+			"accounts": [{"company": company, "default_account": cash}],
+		}
+	)
+	mop.flags.ignore_mandatory = True  # other apps may add required fields (ksa_compliance)
+	mop.insert()
+
+
 def _set_by_hand(doctype, name):
 	doc = frappe.get_doc(doctype, name)
 	doc.check_permission("write")
@@ -49,15 +64,7 @@ class TestSplitTender(TamaraTestCase):
 	def _split_sale(self):
 		_commit_settings(enable_split_tender=1)
 		cash = frappe.db.get_value("Account", {"company": self.company, "account_type": "Cash", "is_group": 0})
-		if not frappe.db.exists("Mode of Payment", "Tamara Test Cash"):
-			frappe.get_doc(
-				{
-					"doctype": "Mode of Payment",
-					"mode_of_payment": "Tamara Test Cash",
-					"type": "Cash",
-					"accounts": [{"company": self.company, "default_account": cash}],
-				}
-			).insert()
+		_cash_mode(self.company, cash)
 		doc = self.invoice(submit=False, rate=1000)
 		result = self.pay(doc, amount=400)
 		service.sync_payment(result["name"], source="test")
@@ -80,7 +87,10 @@ class TestSplitTender(TamaraTestCase):
 		self.assertEqual(sum(flt(g.debit) for g in gl if g.account == self.clearing), 400)
 		self.assertEqual(sum(flt(g.debit) for g in gl if g.account == cash), 600)
 		income = sum(flt(g.credit) for g in gl if frappe.db.get_value("Account", g.account, "root_type") == "Income")
-		self.assertEqual(income, 1000)
+		# A site may sell VAT-inclusive by default: income and VAT together are the sale.
+		doc.reload()
+		vat = sum(flt(t.base_tax_amount_after_discount_amount) for t in doc.get("taxes") or [])
+		self.assertEqual(flt(income + vat, 2), 1000)
 		self.assertEqual(sum(flt(g.debit) for g in gl), sum(flt(g.credit) for g in gl))
 
 	def test_tenders_must_equal_the_total(self):
@@ -133,8 +143,7 @@ class TestPosReturn(TamaraTestCase):
 		doc.reload()
 		doc.is_pos = 1
 		cash = frappe.db.get_value("Account", {"company": self.company, "account_type": "Cash", "is_group": 0})
-		if not frappe.db.exists("Mode of Payment", "Tamara Test Cash"):
-			frappe.get_doc({"doctype": "Mode of Payment", "mode_of_payment": "Tamara Test Cash", "type": "Cash", "accounts": [{"company": self.company, "default_account": cash}]}).insert()
+		_cash_mode(self.company, cash)
 		doc.append("payments", {"mode_of_payment": MODE, "amount": 40, "account": self.clearing})
 		doc.append("payments", {"mode_of_payment": "Tamara Test Cash", "amount": rate - 40, "account": cash})
 		doc.save()

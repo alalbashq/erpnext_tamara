@@ -43,18 +43,56 @@ class TamaraTestCase(FrappeTestCase):
 					"mobile_no": PHONE,
 				}
 			).insert(ignore_mandatory=True)
-		if not frappe.db.exists("Item", "TAMARA-ITEM"):
-			frappe.get_doc(
-				{
-					"doctype": "Item",
-					"item_code": "TAMARA-ITEM",
-					"item_name": "Tamara Item",
-					"item_group": frappe.get_all("Item Group", filters={"is_group": 0}, pluck="name")[0],
-					"stock_uom": frappe.get_all("UOM", pluck="name")[0],
-					"is_stock_item": 0,
-				}
-			).insert()
+		cls.item = cls._item()
+		cls.warehouse = cls._warehouse()
 		frappe.db.commit()  # each test rolls back
+
+	@classmethod
+	def _item(cls):
+		"""A service item in a UOM that allows fractions: partial returns sell back part of a unit."""
+		if not frappe.db.exists("UOM", "Tamara Unit"):
+			frappe.get_doc({"doctype": "UOM", "uom_name": "Tamara Unit", "must_be_whole_number": 0}).insert()
+		for code in ("TAMARA-ITEM", "TAMARA-ITEM-FRACTION"):
+			if not frappe.db.exists("Item", code):
+				frappe.get_doc(
+					{
+						"doctype": "Item",
+						"item_code": code,
+						"item_name": "Tamara Item",
+						"item_group": frappe.get_all("Item Group", filters={"is_group": 0}, pluck="name")[0],
+						"stock_uom": "Tamara Unit",
+						"is_stock_item": 0,
+					}
+				).insert()
+			uom = frappe.db.get_value("Item", code, "stock_uom")
+			if not frappe.db.get_value("UOM", uom, "must_be_whole_number"):
+				return code
+
+	@classmethod
+	def _warehouse(cls):
+		"""A plain selling warehouse of the company: the site's default may be one sales are refused from
+		(a sample retention or transit warehouse)."""
+		retention = {
+			frappe.db.get_value(doctype, name, "sample_retention_warehouse")
+			for doctype, name in (("Company", cls.company), ("Stock Settings", "Stock Settings"))
+			if frappe.get_meta(doctype).has_field("sample_retention_warehouse")
+		}
+		for row in frappe.get_all(
+			"Warehouse",
+			filters={"company": cls.company, "is_group": 0, "disabled": 0},
+			fields=["name", "warehouse_type"],
+			order_by="creation asc",
+		):
+			if row.name not in retention and row.warehouse_type != "Transit":
+				return row.name
+		return frappe.get_doc(
+			{
+				"doctype": "Warehouse",
+				"warehouse_name": "Tamara Test Store",
+				"company": cls.company,
+				"parent_warehouse": frappe.db.get_value("Warehouse", {"company": cls.company, "is_group": 1}),
+			}
+		).insert().name
 
 	@classmethod
 	def _account(cls, name):
@@ -134,7 +172,8 @@ class TamaraTestCase(FrappeTestCase):
 				"disable_rounded_total": 1,
 				"items": [
 					{
-						"item_code": "TAMARA-ITEM",
+						"item_code": self.item,
+						"warehouse": self.warehouse,
 						"qty": 1,
 						"rate": rate,
 						"income_account": frappe.db.get_value(
@@ -659,3 +698,4 @@ class TestInvoiceRows(TamaraTestCase):
 		self.assertEqual(tp.internal_status, "Paid")
 		tp = service.sync_payment(tp.name, source="test")
 		self.assertFalse(tp.payment_entry)
+
