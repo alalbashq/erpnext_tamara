@@ -1,6 +1,7 @@
 """The payment lifecycle end to end against `fake_tamara.FakeTamara`. Needs a throw-away site with
 ERPNext and a SAR company: see tests/README.md. Never run on a live site."""
 
+import unittest
 from unittest.mock import patch
 
 import frappe
@@ -699,3 +700,144 @@ class TestInvoiceRows(TamaraTestCase):
 		tp = service.sync_payment(tp.name, source="test")
 		self.assertFalse(tp.payment_entry)
 
+
+BRANCH = "Tamara Test Branch"
+POS = "Tamara Test POS"
+
+
+class TestBranches(TamaraTestCase):
+	"""Account per company, store per branch: a till's POS Profile names its branch."""
+
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		if not utils.has_branch_field("POS Profile"):
+			raise unittest.SkipTest("POS Profile has no branch field on this site")
+		if not frappe.db.exists("Branch", BRANCH):
+			frappe.get_doc({"doctype": "Branch", "branch": BRANCH}).insert(ignore_mandatory=True)
+		if not frappe.db.exists("POS Profile", POS):
+			profile = frappe.get_doc(
+				{
+					"doctype": "POS Profile",
+					"name": POS,
+					"__newname": POS,
+					"company": cls.company,
+					"currency": "SAR",
+					"warehouse": cls.warehouse,
+					"write_off_account": frappe.db.get_value(
+						"Account", {"company": cls.company, "root_type": "Expense", "is_group": 0}
+					),
+					"write_off_cost_center": frappe.db.get_value("Company", cls.company, "cost_center"),
+					"payments": [{"mode_of_payment": MODE, "default": 1}],
+				}
+			)
+			# mysys_pos asks every POS Profile for a unique numeric branch number.
+			if profile.meta.has_field("mysys_posa_branch_number"):
+				number = 9901
+				while frappe.db.exists("POS Profile", {"mysys_posa_branch_number": str(number)}):
+					number += 1
+				profile.set("mysys_posa_branch_number", str(number))
+			profile.flags.ignore_mandatory = True
+			profile.insert()
+		frappe.db.set_value("POS Profile", POS, {"branch": BRANCH, "disabled": 0})
+		cls.default_store = frappe.db.get_single_value("Tamara Settings", "store_code")
+		frappe.db.commit()
+
+	def set_stores(self, stores, accounts=None, store_code=None):
+		settings = frappe.get_doc("Tamara Settings")
+		settings.set("stores", stores)
+		settings.set("merchant_accounts", accounts or [])
+		settings.store_code = store_code
+		settings.save()
+		frappe.clear_document_cache("Tamara Settings", "Tamara Settings")
+		frappe.clear_messages()
+
+	def tearDown(self):
+		super().tearDown()
+		self.set_stores([], store_code=self.default_store)
+		frappe.db.commit()
+
+	def test_sale_takes_its_branch_store_and_its_company_account(self):
+		self.set_stores(
+			[{"branch": BRANCH, "store_code": "BRANCH-STORE"}],
+			accounts=[
+				{
+					"company": self.company,
+					"environment": "Sandbox",
+					"api_token": "company-token",
+					"notification_token": "the-companys-own-notification-token-long-enough",
+					"store_code": "COMPANY-STORE",
+				}
+			],
+			store_code="DEFAULT-STORE",
+		)
+		seen = []
+		original = self.fake.request
+
+		def spy(method, url, **kwargs):
+			seen.append(kwargs["headers"]["Authorization"])
+			return original(method, url, **kwargs)
+
+		with patch("tamara.payments.client.requests.request", spy):
+			doc = self.invoice()
+			result = service.start_session(doc.doctype, doc.name, "In-store SMS", phone=PHONE, pos_profile=POS)
+		body = next(c[2] for c in self.fake.calls if c[1] == "/checkout/in-store-session")
+		self.assertEqual(body["additional_data"]["store_code"], "BRANCH-STORE")
+		self.assertTrue(seen and all(v == "Bearer company-token" for v in seen), seen)
+		tp = frappe.get_doc(utils.PAYMENT_DOCTYPE, result["name"])
+		self.assertEqual((tp.branch, tp.store_code, tp.pos_profile), (BRANCH, "BRANCH-STORE", POS))
+
+	def test_resolution_order(self):
+		settings = lambda: utils.get_settings()  # noqa: E731
+		account_row = {"company": self.company, "environment": "Sandbox", "api_token": "t", "store_code": "COMPANY-STORE"}
+		self.set_stores(
+			[
+				{"pos_profile": POS, "store_code": "POS-STORE"},
+				{"branch": BRANCH, "store_code": "BRANCH-STORE"},
+				{"branch": BRANCH, "for_company": self.company, "store_code": "BRANCH-COMPANY-STORE"},
+			],
+			accounts=[account_row],
+			store_code="DEFAULT-STORE",
+		)
+		self.assertEqual(utils.store_for(self.company, POS, settings=settings()).store_code, "POS-STORE")
+		self.set_stores(
+			[
+				{"branch": BRANCH, "store_code": "BRANCH-STORE"},
+				{"branch": BRANCH, "for_company": self.company, "store_code": "BRANCH-COMPANY-STORE"},
+			],
+			accounts=[account_row],
+			store_code="DEFAULT-STORE",
+		)
+		self.assertEqual(utils.store_for(self.company, POS, settings=settings()).store_code, "BRANCH-COMPANY-STORE")
+		self.set_stores([{"branch": BRANCH, "store_code": "BRANCH-STORE"}], accounts=[account_row], store_code="DEFAULT-STORE")
+		self.assertEqual(utils.store_for(self.company, POS, settings=settings()).store_code, "BRANCH-STORE")
+		self.set_stores([], accounts=[account_row], store_code="DEFAULT-STORE")
+		self.assertEqual(utils.store_for(self.company, POS, settings=settings()).store_code, "COMPANY-STORE")
+		self.set_stores([], store_code="DEFAULT-STORE")
+		self.assertEqual(utils.store_for(self.company, POS, settings=settings()).store_code, "DEFAULT-STORE")
+
+	def test_disabled_branch_does_not_offer_tamara(self):
+		self.set_stores([{"branch": BRANCH, "disabled": 1}])
+		self.assertFalse(api.get_pos_config(pos_profile=POS)["enabled"])
+		self.assertTrue(api.get_pos_config()["enabled"])
+		doc = self.invoice()
+		self.assertRaises(
+			frappe.ValidationError, service.start_session, doc.doctype, doc.name, "In-store SMS", phone=PHONE, pos_profile=POS
+		)
+		self.assertEqual(self.fake.calls, [])
+
+	def test_rows_are_validated(self):
+		for bad in (
+			[{"store_code": "X"}],
+			[{"branch": BRANCH}],
+			[{"branch": BRANCH, "store_code": "A"}, {"branch": BRANCH, "store_code": "B"}],
+			[{"pos_profile": POS, "store_code": "A"}, {"pos_profile": POS, "store_code": "B"}],
+		):
+			self.assertRaises(frappe.ValidationError, self.set_stores, bad)
+			frappe.db.rollback()
+
+	def test_connection_names_a_branch_without_store_code(self):
+		self.set_stores([])
+		self.assertIn(BRANCH, api.test_connection()["status"])
+		self.set_stores([{"branch": BRANCH, "store_code": "BRANCH-STORE"}])
+		self.assertNotIn(BRANCH, api.test_connection()["status"])

@@ -122,3 +122,13 @@ def follow_amendment(doc, method=None):
 		except TamaraAPIError as e:
 			log_api_error("Tamara order reference update failed", e, {"tamara_payment": tp.name})
 		frappe.db.set_value(PAYMENT_DOCTYPE, tp.name, values, update_modified=False)
+
+
+def validate_pos_profile_branch(doc, method=None):
+	"""A POS Profile's branch must be of its company, where Branch has a company on this site."""
+	branch = doc.get("branch")
+	if not branch or not frappe.get_meta("Branch").has_field("company"):
+		return
+	company = frappe.db.get_value("Branch", branch, "company")
+	if company and doc.company and company != doc.company:
+		frappe.throw(_("Branch {0} is of company {1}, not {2}.").format(branch, company, doc.company))

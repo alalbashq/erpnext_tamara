@@ -53,7 +53,7 @@ from .utils import (
 	get_session_minutes,
 	get_settings,
 	local_mobile,
-	get_store_code,
+	store_for,
 	get_webhook_url,
 	is_sandbox,
 	make_qr_data_uri,
@@ -310,8 +310,10 @@ def start_session(
 	pos_profile = pos_profile or doc.get("pos_profile")
 	if pos_profile and frappe.db.get_value("POS Profile", pos_profile, "company") != doc.company:
 		frappe.throw(_("POS Profile {0} is not of company {1}.").format(pos_profile, doc.company))
-	account = account_for(doc.company, settings)
-	store_code = get_store_code(settings, account, pos_profile)
+	store = store_for(doc.company, pos_profile, doc, settings)
+	if store.disabled:
+		frappe.throw(_("Tamara is turned off for {0} in Tamara Settings.").format(pos_profile or store.branch))
+	account, store_code = store.account, store.store_code
 	device_id = clip(device_id) or settings.get("default_device_id") or pos_profile
 	if channel == CHANNEL_QR and not device_id:
 		frappe.throw(_("Set the Default Device ID in Tamara Settings."))
@@ -395,6 +397,7 @@ def start_session(
 			"is_test": 1 if is_sandbox(account) else 0,
 			"payment_type": payload.get("payment_type"),
 			"pos_profile": pos_profile,
+			"branch": store.branch,
 			"device_id": device_id if channel == CHANNEL_QR else None,
 			"store_code": store_code,
 			"buyer_phone": payload.get("phone_number") or (payload.get("consumer") or {}).get("phone_number"),

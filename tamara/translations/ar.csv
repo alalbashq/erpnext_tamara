@@ -159,3 +159,20 @@ Tamara Failed Events,أحداث تمارا الفاشلة
 Tamara Event Attempt,محاولة حدث تمارا
 Withdraw Request,سحب الطلب
 Refunds Need Manager Approval,الاسترجاع يحتاج موافقة المدير
+Branch,الفرع
+Company,الشركة
+POS Profile,ملف نقطة البيع
+Disabled,معطّل
+"A store code per branch, as agreed with Tamara. A sale takes the row of its POS Profile, else the row of its POS Profile's branch, else the store code of its company's merchant account, else the Default Store Code. Tick Disabled to stop offering Tamara at a branch.",رمز متجر لكل فرع، حسب الاتفاق مع تمارا. تأخذ عملية البيع صف ملف نقطة البيع الخاص بها، وإلا صف فرع ملف نقطة البيع، وإلا رمز المتجر في حساب التاجر لشركتها، وإلا رمز المتجر الافتراضي. فعّل «معطّل» لإيقاف تمارا في فرع.
+"Every POS Profile of this branch uses this store code, unless it has its own row.",كل ملفات نقطة البيع في هذا الفرع تستخدم رمز المتجر هذا، إلا ما كان له صف خاص.
+Optional. Set it when the branch sells for more than one company with different store codes.,اختياري. حدّده إذا كان الفرع يبيع لأكثر من شركة برموز متاجر مختلفة.
+Optional. A POS Profile's own row comes before its branch's row.,اختياري. صف ملف نقطة البيع الخاص يسبق صف فرعه.
+Tamara is not offered at this branch or POS Profile.,لا تُعرض تمارا في هذا الفرع أو ملف نقطة البيع.
+Tamara is turned off for {0} in Tamara Settings.,تمارا موقوفة لـ {0} في إعدادات تمارا.
+"Branch {0} (POS Profile {1}) has no store code, and no default to fall back on.",الفرع {0} (ملف نقطة البيع {1}) ليس له رمز متجر، ولا رمز افتراضي يُرجع إليه.
+"Branch {0} is of company {1}, not {2}.",الفرع {0} تابع للشركة {1}، وليس {2}.
+Stores row {0}: set a Branch or a POS Profile.,صف المتاجر {0}: حدّد فرعًا أو ملف نقطة بيع.
+Stores row {0}: set the Store Code.,صف المتاجر {0}: حدّد رمز المتجر.
+Stores row {0}: POS Profile {1} is not of company {2}.,صف المتاجر {0}: ملف نقطة البيع {1} ليس تابعًا للشركة {2}.
+Stores row {0}: branch {1} is not of company {2}.,صف المتاجر {0}: الفرع {1} ليس تابعًا للشركة {2}.
+Stores row {0}: this branch or POS Profile already has a row.,صف المتاجر {0}: لهذا الفرع أو ملف نقطة البيع صف من قبل.

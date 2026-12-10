@@ -192,9 +192,63 @@ def get_session_minutes(settings=None) -> int:
 	return cint(settings.get("session_timeout")) or SESSION_DEFAULT_MINUTES
 
 
-def get_store_code(settings, account, pos_profile=None) -> str | None:
-	row = next((r for r in settings.get("stores") or [] if pos_profile and r.pos_profile == pos_profile), None)
+def has_branch_field(doctype: str) -> bool:
+	"""True when the doctype has a `branch` Link to Branch (ours, the sister app's, or the site's own)."""
+	field = frappe.get_meta(doctype).get_field("branch")
+	return bool(field and field.fieldtype == "Link" and field.options == "Branch")
+
+
+def branch_of(pos_profile=None, doc=None) -> str | None:
+	"""The branch of a sale: its POS Profile's branch, else the document's own `branch` if it has one."""
+	branch = None
+	if pos_profile and has_branch_field("POS Profile"):
+		branch = frappe.db.get_value("POS Profile", pos_profile, "branch")
+	if not branch and doc is not None:
+		branch = doc.get("branch")
+	return branch or None
+
+
+def store_row_for(settings, company=None, pos_profile=None, branch=None):
+	"""The Stores row of a sale: the row of its POS Profile, else the row of its branch. A branch row
+	for the sale's company is preferred to one for any company, and one of another company never
+	applies. (The row's company is `for_company`: a field named `company` would take the user's
+	default company on every new row.)"""
+	rows = settings.get("stores") or []
+	if pos_profile:
+		row = next(
+			(r for r in rows if r.pos_profile == pos_profile and (not r.get("for_company") or r.for_company == company)),
+			None,
+		)
+		if row:
+			return row
+	if branch:
+		candidates = [r for r in rows if not r.pos_profile and r.get("branch") == branch]
+		return next((r for r in candidates if company and r.get("for_company") == company), None) or next(
+			(r for r in candidates if not r.get("for_company")), None
+		)
+	return None
+
+
+def get_store_code(settings, account, pos_profile=None, branch=None, company=None) -> str | None:
+	"""Resolution order: the POS Profile's row, the branch's row, the company account, Tamara Settings."""
+	company = company or account.get("company")
+	row = store_row_for(settings, company, pos_profile, branch)
 	return (row and row.store_code) or account.get("store_code") or settings.get("store_code")
+
+
+def store_for(company, pos_profile=None, doc=None, settings=None):
+	"""Everything a sale needs from Tamara Settings: its company's account, its branch, its store code,
+	and whether Tamara is turned off for that branch or POS Profile."""
+	settings = settings or get_settings()
+	account = account_for(company, settings)
+	branch = branch_of(pos_profile, doc)
+	row = store_row_for(settings, company, pos_profile, branch)
+	return frappe._dict(
+		account=account,
+		branch=branch,
+		store_code=get_store_code(settings, account, pos_profile, branch, company),
+		disabled=bool(row and row.get("disabled")),
+	)
 
 
 def normalize_status(status) -> str:

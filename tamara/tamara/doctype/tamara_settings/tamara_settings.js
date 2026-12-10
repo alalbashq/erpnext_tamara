@@ -13,6 +13,10 @@ frappe.ui.form.on("Tamara Settings", {
 				filters: { company: locals[cdt][cdn].company, is_group: 0 },
 			}));
 		}
+		frm.set_query("pos_profile", "stores", (doc, cdt, cdn) => {
+			const company = locals[cdt][cdn].for_company;
+			return company ? { filters: { company } } : {};
+		});
 	},
 	refresh(frm) {
 		frm.add_custom_button(__("Test connection"), () =>

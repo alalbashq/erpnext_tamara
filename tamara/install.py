@@ -31,15 +31,28 @@ CUSTOM_FIELDS = {
 }
 
 
+# The branch of a POS Profile, which picks the Tamara store code. The tabby app adds the very same
+# field: keep the two definitions identical so neither app changes the other's.
+POS_PROFILE_BRANCH = {
+	"fieldname": "branch",
+	"fieldtype": "Link",
+	"options": "Branch",
+	"label": "Branch",
+	"insert_after": "company",
+}
+
+
 def after_install():
 	ensure_roles()
 	ensure_custom_fields()
+	ensure_branch_field()
 	ensure_settings_defaults()
 
 
 def after_migrate():
 	ensure_roles()
 	ensure_custom_fields()
+	ensure_branch_field()
 	ensure_settings_defaults()
 
 
@@ -71,6 +84,19 @@ def ensure_custom_fields():
 				field.insert(ignore_permissions=True)
 			except Exception:
 				frappe.log_error(title=f"Tamara: could not add {definition['fieldname']} to {doctype}")
+
+
+def ensure_branch_field():
+	"""Add `branch` to POS Profile unless the site already has a field of that name. One that links to
+	Branch is reused as it is; any other is left alone, and Tamara then ignores branches."""
+	if not frappe.db.exists("DocType", "Branch") or frappe.get_meta("POS Profile").get_field("branch"):
+		return
+	from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
+
+	try:
+		create_custom_fields({"POS Profile": [dict(POS_PROFILE_BRANCH)]}, update=False)
+	except Exception:
+		frappe.log_error(title="Tamara: could not add branch to POS Profile")
 
 
 def ensure_settings_defaults():

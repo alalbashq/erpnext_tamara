@@ -52,6 +52,7 @@ class TamaraSettings(Document):
 			frappe.throw(_("A company can have one Tamara merchant account."))
 		self.validate_go_live()
 		self.validate_accounts()
+		self.validate_stores()
 		if self.enabled and not self.api_token:
 			frappe.throw(_("Set the API Token before enabling Tamara."))
 		if self._token_changed() and self.webhook_id:
@@ -83,6 +84,32 @@ class TamaraSettings(Document):
 				account = row.get(field)
 				if account and frappe.db.get_value("Account", account, "company") != row.company:
 					frappe.throw(_("Row {0}: account {1} is not of company {2}.").format(row.idx, account, row.company))
+
+	def validate_stores(self):
+		"""Each row is a POS Profile's or a branch's (optionally for one company), once, with a store code."""
+		branch_company = frappe.get_meta("Branch").has_field("company") if frappe.db.exists("DocType", "Branch") else False
+		seen = set()
+		for row in self.stores:
+			if not row.pos_profile and not row.branch:
+				frappe.throw(_("Stores row {0}: set a Branch or a POS Profile.").format(row.idx))
+			if not row.disabled and not (row.store_code or "").strip():
+				frappe.throw(_("Stores row {0}: set the Store Code.").format(row.idx))
+			if row.pos_profile:
+				key = ("pos_profile", row.pos_profile)
+				profile_company = frappe.db.get_value("POS Profile", row.pos_profile, "company")
+				if row.for_company and profile_company != row.for_company:
+					frappe.throw(
+						_("Stores row {0}: POS Profile {1} is not of company {2}.").format(row.idx, row.pos_profile, row.for_company)
+					)
+			else:
+				key = ("branch", row.branch, row.for_company or "")
+			if row.branch and row.for_company and branch_company:
+				company = frappe.db.get_value("Branch", row.branch, "company")
+				if company and company != row.for_company:
+					frappe.throw(_("Stores row {0}: branch {1} is not of company {2}.").format(row.idx, row.branch, row.for_company))
+			if key in seen:
+				frappe.throw(_("Stores row {0}: this branch or POS Profile already has a row.").format(row.idx))
+			seen.add(key)
 
 	def _token_changed(self) -> bool:
 		before = self.get_doc_before_save()

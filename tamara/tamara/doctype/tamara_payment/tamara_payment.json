@@ -28,6 +28,7 @@
   "lang",
   "column_break_tamara",
   "pos_profile",
+  "branch",
   "device_id",
   "store_code",
   "buyer_phone",
@@ -227,6 +228,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch",
+   "read_only": 1
+  },
+  {
    "fieldname": "device_id",
    "fieldtype": "Data",
    "label": "Device ID",
@@ -403,7 +411,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-30 12:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tamara",
  "name": "Tamara Payment",

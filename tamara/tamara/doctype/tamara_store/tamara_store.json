@@ -4,28 +4,58 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "branch",
+  "for_company",
   "pos_profile",
-  "store_code"
+  "store_code",
+  "disabled"
  ],
  "fields": [
+  {
+   "fieldname": "branch",
+   "fieldtype": "Link",
+   "label": "Branch",
+   "options": "Branch",
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Every POS Profile of this branch uses this store code, unless it has its own row."
+  },
+  {
+   "fieldname": "for_company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "description": "Optional. Set it when the branch sells for more than one company with different store codes."
+  },
   {
    "fieldname": "pos_profile",
    "fieldtype": "Link",
    "label": "POS Profile",
    "options": "POS Profile",
-   "reqd": 1,
-   "in_list_view": 1
+   "in_list_view": 1,
+   "columns": 2,
+   "description": "Optional. A POS Profile's own row comes before its branch's row."
   },
   {
    "fieldname": "store_code",
    "fieldtype": "Data",
    "label": "Store Code",
-   "reqd": 1,
-   "in_list_view": 1
+   "mandatory_depends_on": "eval:!doc.disabled",
+   "in_list_view": 1,
+   "columns": 2
+  },
+  {
+   "default": "0",
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled",
+   "in_list_view": 1,
+   "columns": 1,
+   "description": "Tamara is not offered at this branch or POS Profile."
   }
  ],
  "links": [],
- "modified": "2026-10-30 12:00:00.000000",
+ "modified": "2026-12-10 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tamara",
  "name": "Tamara Store",

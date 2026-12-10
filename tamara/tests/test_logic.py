@@ -173,5 +173,46 @@ class TestWebhookToken(unittest.TestCase):
 		self.assertFalse(webhook.is_valid_token(self.encode(), FakeSettings()))
 
 
+class TestStoreCode(unittest.TestCase):
+	"""POS Profile row, then branch row (its company's first), then company account, then Settings."""
+
+	def settings(self, stores=(), store_code="DEFAULT"):
+		return frappe._dict(stores=[frappe._dict(r) for r in stores], store_code=store_code)
+
+	def code(self, settings, account=None, pos_profile="POS-1", branch="Riyadh", company="C1"):
+		return utils.get_store_code(settings, frappe._dict(account or {}), pos_profile, branch, company)
+
+	def test_order(self):
+		account = {"company": "C1", "store_code": "ACCOUNT"}
+		rows = [
+			{"pos_profile": "POS-1", "store_code": "POS"},
+			{"branch": "Riyadh", "store_code": "BRANCH"},
+			{"branch": "Riyadh", "for_company": "C1", "store_code": "BRANCH-C1"},
+		]
+		self.assertEqual(self.code(self.settings(rows), account), "POS")
+		self.assertEqual(self.code(self.settings(rows[1:]), account), "BRANCH-C1")
+		self.assertEqual(self.code(self.settings(rows[1:2]), account), "BRANCH")
+		self.assertEqual(self.code(self.settings(), account), "ACCOUNT")
+		self.assertEqual(self.code(self.settings()), "DEFAULT")
+
+	def test_rows_of_others_do_not_apply(self):
+		rows = [
+			{"branch": "Riyadh", "for_company": "C2", "store_code": "OTHER-COMPANY"},
+			{"branch": "Jeddah", "store_code": "OTHER-BRANCH"},
+			{"pos_profile": "POS-2", "store_code": "OTHER-POS"},
+		]
+		self.assertEqual(self.code(self.settings(rows)), "DEFAULT")
+		self.assertEqual(self.code(self.settings(rows), pos_profile=None, branch=None), "DEFAULT")
+
+	def test_a_branch_row_with_a_pos_profile_is_that_profile_s(self):
+		rows = [{"branch": "Riyadh", "pos_profile": "POS-2", "store_code": "POS-2"}]
+		self.assertEqual(self.code(self.settings(rows)), "DEFAULT")
+		self.assertEqual(self.code(self.settings(rows), pos_profile="POS-2"), "POS-2")
+
+	def test_old_pos_profile_rows_still_work(self):
+		settings = self.settings([{"pos_profile": "POS-1", "store_code": "OLD"}])
+		self.assertEqual(utils.get_store_code(settings, frappe._dict(), "POS-1"), "OLD")
+
+
 if __name__ == "__main__":
 	unittest.main()

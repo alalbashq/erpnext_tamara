@@ -37,7 +37,7 @@ def _captured(company):
 	return frappe.get_all(
 		"Tamara Payment",
 		filters=filters,
-		fields=["name", "reference_name", "order_id", "captured_amount", "refunded_amount", "paid_at", "creation"],
+		fields=["name", "reference_name", "branch", "store_code", "order_id", "captured_amount", "refunded_amount", "paid_at", "creation"],
 		order_by="creation asc",
 		limit=5000,
 	)
@@ -49,6 +49,8 @@ def _unsettled(filters):
 	return [
 		PAYMENT,
 		{"fieldname": "reference_name", "label": _("Reference"), "fieldtype": "Data", "width": 170},
+		{"fieldname": "branch", "label": _("Branch"), "fieldtype": "Link", "options": "Branch", "width": 120},
+		{"fieldname": "store_code", "label": _("Store Code"), "fieldtype": "Data", "width": 100},
 		{"fieldname": "order_id", "label": _("Tamara Order ID"), "fieldtype": "Data", "width": 200},
 		_money("captured_amount", "Captured Amount"),
 		{"fieldname": "paid_at", "label": _("Paid At"), "fieldtype": "Datetime", "width": 160},

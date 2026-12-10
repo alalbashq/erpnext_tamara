@@ -34,6 +34,7 @@ doc_events = {
 	"Sales Invoice": _tamara_invoice_events,
 	"POS Invoice": _tamara_invoice_events,
 	"Sales Order": {"on_submit": "tamara.payments.validations.follow_amendment"},
+	"POS Profile": {"validate": "tamara.payments.validations.validate_pos_profile_branch"},
 }
 
 scheduler_events = {

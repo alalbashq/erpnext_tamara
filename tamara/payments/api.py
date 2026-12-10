@@ -23,7 +23,9 @@ from .utils import (
 	get_secret,
 	get_settings,
 	get_webhook_url,
+	has_branch_field,
 	is_sandbox,
+	store_for,
 )
 
 MANAGER_ROLES = ("System Manager", "Accounts Manager", "Tamara Manager")
@@ -76,10 +78,14 @@ def start_payment(
 
 
 @frappe.whitelist()
-def get_pos_config():
-	"""What a cashier / sales app needs to offer Tamara (no secrets)."""
+def get_pos_config(pos_profile: str | None = None):
+	"""What a cashier / sales app needs to offer Tamara (no secrets). With a POS Profile, Tamara is
+	off when Tamara Settings turn it off for that POS Profile or its branch."""
 	settings = get_settings()
 	enabled = bool(settings.get("enabled"))
+	if enabled and pos_profile:
+		company = frappe.db.get_value("POS Profile", pos_profile, "company")
+		enabled = not store_for(company, pos_profile, settings=settings).disabled
 	config = {"enabled": enabled}
 	if enabled:
 		config.update(
@@ -272,11 +278,40 @@ def test_connection():
 		problems.append(_("Mode of Payment is not set."))
 	if settings.enable_qr and not settings.qr_platform:
 		problems.append(_("QR Platform is not set."))
+	problems.extend(_branches_without_store(settings))
 	status = "\n".join(problems) or _("Connected")
 	frappe.db.set_single_value(
 		SETTINGS_DOCTYPE, {"connection_status": status, "last_connection_check": now_datetime()}
 	)
 	return {"ok": not problems, "status": status, "checked_on": format_datetime(now_datetime())}
+
+
+def _branches_without_store(settings) -> list:
+	"""Branches of enabled POS Profiles that take Tamara but resolve to no store code at all."""
+	if not settings.mode_of_payment or not has_branch_field("POS Profile"):
+		return []
+	profiles = frappe.get_all(
+		"POS Profile",
+		filters={"disabled": 0, "branch": ["is", "set"]},
+		fields=["name", "company", "branch"],
+		order_by="name",
+	)
+	taking = set(
+		frappe.get_all(
+			"POS Payment Method", filters={"parenttype": "POS Profile", "mode_of_payment": settings.mode_of_payment}, pluck="parent"
+		)
+	)
+	missing = {}
+	for profile in profiles:
+		if profile.name not in taking:
+			continue
+		store = store_for(profile.company, profile.name, settings=settings)
+		if not store.disabled and not store.store_code:
+			missing.setdefault(profile.branch, []).append(profile.name)
+	return [
+		_("Branch {0} (POS Profile {1}) has no store code, and no default to fall back on.").format(branch, ", ".join(names))
+		for branch, names in missing.items()
+	]
 
 
 @frappe.whitelist(methods=["POST"])

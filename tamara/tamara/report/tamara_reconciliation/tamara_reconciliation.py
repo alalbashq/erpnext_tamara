@@ -18,6 +18,8 @@ def _columns():
 		{"fieldname": "reference_doctype", "label": _("Reference DocType"), "fieldtype": "Data", "width": 110, "hidden": 1},
 		{"fieldname": "reference_name", "label": _("Reference"), "fieldtype": "Dynamic Link", "options": "reference_doctype", "width": 170},
 		{"fieldname": "channel", "label": _("Channel"), "fieldtype": "Data", "width": 110},
+		{"fieldname": "branch", "label": _("Branch"), "fieldtype": "Link", "options": "Branch", "width": 120},
+		{"fieldname": "store_code", "label": _("Store Code"), "fieldtype": "Data", "width": 100},
 		{"fieldname": "status", "label": _("Status"), "fieldtype": "Data", "width": 130},
 		{"fieldname": "amount", "label": _("Amount"), "fieldtype": "Currency", "width": 110},
 		{"fieldname": "captured_amount", "label": _("Captured Amount"), "fieldtype": "Currency", "width": 110},
@@ -32,6 +34,8 @@ def _rows(filters):
 	conditions = {}
 	if filters.company:
 		conditions["company"] = filters.company
+	if filters.branch:
+		conditions["branch"] = filters.branch
 	if filters.from_date and filters.to_date:
 		conditions["creation"] = ["between", [filters.from_date, f"{filters.to_date} 23:59:59"]]
 	rows = frappe.get_all(
@@ -42,6 +46,8 @@ def _rows(filters):
 			"reference_doctype",
 			"reference_name",
 			"channel",
+			"branch",
+			"store_code",
 			"status",
 			"amount",
 			"captured_amount",
